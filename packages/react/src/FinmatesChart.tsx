@@ -1584,10 +1584,12 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
 
             {dialog?.kind === 'indicators' && im && (
                 <IndicatorPicker
+                    indicators={im}
                     onPick={(id) => {
                         im.add(id);
                         setDialog(null);
                     }}
+                    onSettings={(uid) => setDialog({ kind: 'indicatorSettings', uid })}
                     onClose={() => setDialog(null)}
                 />
             )}

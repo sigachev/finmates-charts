@@ -76,8 +76,23 @@ test.describe('chart page', () => {
         await page.keyboard.press('Enter');
         await page.keyboard.press('Escape');
         await expect(page.locator('.fmc-legend', { hasText: 'MACD' })).toBeVisible();
-        const n = await page.evaluate(() => (window as any).fm.indicators.list().length);
-        expect(n).toBe(4);
+        const count = () => page.evaluate(() => (window as any).fm.indicators.list().length);
+        expect(await count()).toBe(4);
+
+        // The remove button of a legend row shows without hovering it.
+        const row = page.locator('.fmc-lrow', { hasText: 'MACD' });
+        await expect(row.getByRole('button', { name: 'Remove' })).toBeVisible();
+        await row.getByRole('button', { name: 'Remove' }).click();
+        await expect(page.locator('.fmc-legend', { hasText: 'MACD' })).toHaveCount(0);
+        expect(await count()).toBe(3);
+
+        // The indicators dialog lists what is on the chart, with a remove button each.
+        await page.getByRole('button', { name: 'Indicators' }).click();
+        const onChart = page.getByLabel('Indicators on the chart');
+        await expect(onChart).toContainText('On the chart (3)');
+        await onChart.getByRole('button', { name: /^Remove / }).first().click();
+        await expect(onChart).toContainText('On the chart (2)');
+        expect(await count()).toBe(2);
         expect(errors).toEqual([]);
     });
 

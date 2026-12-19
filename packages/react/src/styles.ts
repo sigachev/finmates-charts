@@ -54,8 +54,12 @@ export const CSS = `
 .fmc-legend{position:absolute;left:8px;z-index:2;display:flex;flex-direction:column;gap:2px;pointer-events:none;max-width:calc(100% - 90px)}
 .fmc-lrow{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;min-height:20px;font-size:12px;pointer-events:auto;width:max-content;max-width:100%;padding:0 4px;border-radius:4px}
 .fmc-lrow:hover{background:var(--fmc-hover)}
-.fmc-lrow .fmc-lbtns{display:none;gap:0}
-.fmc-lrow:hover .fmc-lbtns{display:inline-flex}
+.fmc-lrow>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fmc-lrow .fmc-lbtns{display:inline-flex;gap:0;flex:none;overflow:visible}
+.fmc-lrow .fmc-lbtns .fmc-btn{display:none}
+.fmc-lrow .fmc-lbtns .fmc-btn:last-child{display:inline-flex;opacity:.6}
+.fmc-lrow:hover .fmc-lbtns .fmc-btn,.fmc-lrow:focus-within .fmc-lbtns .fmc-btn{display:inline-flex;opacity:1}
+@media (hover:none){.fmc-lrow .fmc-lbtns .fmc-btn{display:inline-flex;opacity:1}}
 .fmc-lrow .fmc-btn{height:20px;min-width:20px;padding:0 2px}
 .fmc-lrow .fmc-btn svg{width:14px;height:14px}
 .fmc-title{font-weight:600;font-size:13px}
