@@ -10,6 +10,9 @@ import {
     type BrickOptions,
     type ChartTheme,
     PriceLines,
+    ReplayController,
+    formatCrosshairTime,
+    type ReplayState,
     type PriceLine,
     type Datafeed,
     type DataStatus,
@@ -176,7 +179,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const rootRef = useRef<HTMLDivElement>(null);
     const plotRef = useRef<HTMLDivElement>(null);
     const [chart, setChart] = useState<Chart | null>(null);
-    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines } | null>(null);
+    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; replay: ReplayController } | null>(null);
+    const [replay, setReplay] = useState<ReplayState | null>(null);
+    const [pickingReplay, setPickingReplay] = useState(false);
     const init = props.initialState;
     const [symbol, setSymbol] = useState(init?.symbol ?? props.symbol);
     const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
@@ -214,7 +219,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const indicators = new IndicatorManager(c, price);
         const drawings = new DrawingManager(c);
         const lines = new PriceLines(c);
-        parts.current = { price, volume: vol, feed, indicators, drawings, lines };
+        const replayCtl = new ReplayController(c, price, feed);
+        parts.current = { price, volume: vol, feed, indicators, drawings, lines, replay: replayCtl };
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
         if (init?.drawings?.length) drawings.load(init.drawings);
@@ -222,6 +228,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             feed.onStatus(setStatus),
             indicators.on('change', bump),
             drawings.history.subscribe(bump),
+            replayCtl.on('change', (r) => setReplay(r.active ? { ...r } : null)),
             drawings.on('toolChange', (x) => setTool(x)),
             drawings.on('select', (d) => setSelected(d ? { ...d } : null)),
             drawings.on('change', () => {
@@ -244,6 +251,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             indicators.destroy();
             drawings.destroy();
             lines.destroy();
+            replayCtl.destroy();
             c.destroy();
             parts.current = null;
             setChart(null);
@@ -295,8 +303,30 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
 
     useEffect(() => {
         if (!chart || !parts.current) return;
+        parts.current.replay.stop();
+        setPickingReplay(false);
         void parts.current.feed.load(symbol, interval);
     }, [chart, symbol, interval]);
+
+    // Replay: the next click on the chart picks the starting bar.
+    useEffect(() => {
+        if (!chart || !pickingReplay) return;
+        const off = chart.addInteractionHandler({
+            pointerDown: (p) => {
+                if (p.button !== 0) return false;
+                parts.current?.replay.start(p.time);
+                setPickingReplay(false);
+                return true;
+            },
+            cursor: () => 'crosshair',
+            keyDown: (e) => {
+                if (e.key !== 'Escape') return false;
+                setPickingReplay(false);
+                return true;
+            },
+        });
+        return off;
+    }, [chart, pickingReplay]);
 
     // Compared symbols: one line and one data controller each, reloaded when the interval changes.
     useEffect(() => {
@@ -458,6 +488,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     <IconButton icon="undo" title="Undo (Ctrl+Z)" disabled={!dm?.history.canUndo} onClick={() => dm?.undo()} />
                     <IconButton icon="redo" title="Redo (Ctrl+Y)" disabled={!dm?.history.canRedo} onClick={() => dm?.redo()} />
                     <span className="fmc-grow" />
+                    <IconButton
+                        icon="replay"
+                        title={replay ? 'Exit replay' : 'Bar replay'}
+                        on={!!replay || pickingReplay}
+                        onClick={() => {
+                            if (replay) parts.current?.replay.stop();
+                            else setPickingReplay((x) => !x);
+                        }}
+                    />
                     {props.onCreateAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
                     {props.onThemeToggle && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} title="Switch theme" onClick={props.onThemeToggle} />}
                     <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
@@ -508,6 +547,31 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     )}
                     {status?.loading && !parts.current?.price.getData().length && <div className="fmc-status">Loading…</div>}
                     {status?.error && <div className="fmc-status">{status.error}</div>}
+                    {pickingReplay && (
+                        <div className="fmc-float" style={{ left: '50%', top: 8, transform: 'translateX(-50%)', padding: '6px 12px' }} role="status">
+                            Click a bar to start the replay from there · Esc to cancel
+                        </div>
+                    )}
+                    {replay && parts.current && (
+                        <div className="fmc-float" style={{ left: '50%', bottom: 40, transform: 'translateX(-50%)' }} role="toolbar" aria-label="Replay">
+                            <IconButton icon={replay.playing ? 'pause' : 'play'} title={replay.playing ? 'Pause' : 'Play'} disabled={!replay.remaining} onClick={() => (replay.playing ? parts.current!.replay.pause() : parts.current!.replay.play())} />
+                            <IconButton icon="stepForward" title="Next bar" disabled={!replay.remaining} onClick={() => parts.current!.replay.step()} />
+                            <select className="fmc-input" style={{ width: 96, height: 30 }} aria-label="Speed" value={replay.speed} onChange={(e) => parts.current!.replay.setSpeed(Number(e.target.value))}>
+                                {[0.5, 1, 2, 5, 10].map((v) => (
+                                    <option key={v} value={v}>
+                                        {v} bar/s
+                                    </option>
+                                ))}
+                            </select>
+                            <span className="fmc-num fmc-mut" style={{ padding: '0 6px' }}>
+                                {replay.time !== null ? formatCrosshairTime(replay.time, chart?.timeScale.intervalSeconds ?? 60, timeZone) : ''}
+                            </span>
+                            <IconButton icon="replay" title="Pick another start" onClick={() => setPickingReplay(true)} />
+                            <button type="button" className="fmc-btn" onClick={() => parts.current!.replay.stop()}>
+                                Back to live
+                            </button>
+                        </div>
+                    )}
                     {selected && dm && (
                         <div className="fmc-float" style={{ left: '50%', top: 8, transform: 'translateX(-50%)' }} role="toolbar" aria-label="Drawing">
                             <button type="button" className="fmc-btn" title="Color" onClick={(e) => openMenu('color', e)}>

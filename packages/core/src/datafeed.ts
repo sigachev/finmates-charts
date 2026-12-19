@@ -62,6 +62,7 @@ export class DataController {
     private generation = 0;
     private baseBars: Bar[] = [];
     private loadingMore = false;
+    private frozen = false;
     private listeners = new Set<(s: DataStatus) => void>();
 
     constructor(
@@ -74,6 +75,20 @@ export class DataController {
     ) {
         this.status = { loading: false, error: null, noMore: false, symbol: null, resolution: '1D' };
         this.offHistory = chart.on('needHistory', () => void this.loadMore());
+    }
+
+    /**
+     * While frozen (bar replay), live bars are kept but not shown and no history is loaded.
+     * Unfreezing puts all bars back on the series.
+     */
+    freeze(on: boolean): void {
+        if (this.frozen === on) return;
+        this.frozen = on;
+        if (!on && this.baseBars.length) {
+            const r = this.status.resolution;
+            const base = this.status.symbol ? baseResolutionFor(r, this.status.symbol.resolutions) : r;
+            this.series.setData(base === r ? this.baseBars : aggregateBars(this.baseBars, r));
+        }
     }
 
     onStatus(fn: (s: DataStatus) => void): () => void {
@@ -118,7 +133,7 @@ export class DataController {
     /** Loads the page of bars before the oldest one shown. */
     async loadMore(): Promise<void> {
         const s = this.status;
-        if (this.loadingMore || s.loading || s.noMore || !s.symbol || !this.baseBars.length) return;
+        if (this.frozen || this.loadingMore || s.loading || s.noMore || !s.symbol || !this.baseBars.length) return;
         const gen = this.generation;
         const base = baseResolutionFor(s.resolution, s.symbol.resolutions)!;
         const ratio = Math.max(1, Math.round(resolutionSeconds(s.resolution) / resolutionSeconds(base)));
@@ -152,6 +167,7 @@ export class DataController {
         if (last && bar.time < last.time) return;
         if (last && bar.time === last.time) this.baseBars[this.baseBars.length - 1] = bar;
         else this.baseBars.push(bar);
+        if (this.frozen) return;
         if (base === resolution) {
             this.series.update(bar);
             return;
