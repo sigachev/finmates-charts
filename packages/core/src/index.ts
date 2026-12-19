@@ -14,3 +14,4 @@ export * from './sparkline';
 export * from './transforms';
 export * from './priceLines';
 export * from './replay';
+export * from './marks';

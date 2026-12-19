@@ -341,7 +341,8 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     }
 
     /** Hit test: the topmost drawing under the pointer, and the handle index if on one. */
-    private hitTest(p: ChartPointer): { drawing: Drawing; handle: number } | null {
+    /** The drawing under the pointer (and the handle index when on one). */
+    hitTest(p: ChartPointer): { drawing: Drawing; handle: number } | null {
         if (!p.pane) return null;
         const v = this.viewFor(p.pane);
         const y = p.y;

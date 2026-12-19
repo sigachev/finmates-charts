@@ -10,6 +10,7 @@ import {
     type BrickOptions,
     type ChartTheme,
     PriceLines,
+    MarksLayer,
     ReplayController,
     formatCrosshairTime,
     type ReplayState,
@@ -28,7 +29,8 @@ import { IndicatorPicker, IndicatorSettings, SymbolSearch } from './dialogs';
 import { Icons } from './icons';
 import { Legend } from './Legend';
 import { injectCss, themeVars } from './styles';
-import { ColorPicker, IconButton, MenuItem, Popover } from './ui';
+import { ColorPicker, IconButton, MenuItem, Popover, pointAnchor, type Anchor } from './ui';
+import type { LayoutInfo, LayoutStore } from './layouts';
 
 export const CHART_TYPES: { type: SeriesType; label: string; group: 'Time' | 'Price action' }[] = [
     { type: 'bars', label: 'Bars', group: 'Time' },
@@ -99,6 +101,8 @@ export interface FinmatesChartProps {
     onPriceLineClick?: (line: PriceLine) => void;
     /** Shows "Add alert" on the toolbar and in the right-click menu; save the alert and add it to priceLines. */
     onCreateAlert?: (price: number, symbol: string) => void;
+    /** Saves named layouts (see localLayoutStore); shows the layouts menu on the toolbar. */
+    layoutStore?: LayoutStore;
     /** The chart exists: attach your own primitives here (range bands, marks...). Return a cleanup. */
     onReady?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
     toolbar?: boolean;
@@ -113,6 +117,10 @@ export interface FinmatesChartHandle {
     indicators: IndicatorManager | null;
     drawings: DrawingManager | null;
     getState(): ChartState | null;
+    /** Loads a saved state: symbol, interval, chart type, indicators, drawings. */
+    setState(state: Partial<ChartState>): void;
+    /** Scrolls to a date, loading older history when needed. */
+    goTo(time: number): Promise<void>;
     screenshot(): Promise<Blob | null>;
 }
 
@@ -127,7 +135,13 @@ const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
 ];
 const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
 
-type Menu = { kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'alert'; anchor: HTMLElement; group?: ToolDef['group'] } | null;
+type Menu = {
+    kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'alert' | 'layouts' | 'goto' | 'context';
+    anchor: Anchor;
+    group?: ToolDef['group'];
+    /** Right-click: where, and what was under the pointer. */
+    at?: { price: number; time: number; drawingId?: string; indicatorUid?: string; paneIndex: number };
+} | null;
 type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | { kind: 'compare' } | null;
 
 const COMPARE_COLORS = ['#ff9800', '#9c27b0', '#00bcd4', '#e91e63', '#8bc34a', '#795548'];
@@ -136,6 +150,145 @@ export interface CompareEntry {
     symbol: string;
     color: string;
     series: Series;
+}
+
+function GoToForm({ onGo }: { onGo: (time: number) => void }) {
+    const [value, setValue] = useState('');
+    const t = value ? Date.parse(value) : NaN;
+    return (
+        <form
+            style={{ padding: 8, display: 'grid', gap: 8, width: 240 }}
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (isFinite(t)) onGo(Math.floor(t / 1000));
+            }}
+        >
+            <div className="fmc-title">Go to date</div>
+            <input className="fmc-input" autoFocus type="datetime-local" aria-label="Date and time" value={value} onChange={(e) => setValue(e.target.value)} />
+            <button type="submit" className="fmc-btn fmc-primary" disabled={!isFinite(t)}>
+                Go to
+            </button>
+        </form>
+    );
+}
+
+function LayoutsMenu({ store, getState, onLoad }: { store: LayoutStore; getState: () => ChartState | null; onLoad: (s: ChartState) => void }) {
+    const [list, setList] = useState<LayoutInfo[] | null>(null);
+    const [name, setName] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const refresh = useCallback(() => {
+        store.list().then(setList, (e) => setError(e instanceof Error ? e.message : 'Could not load layouts'));
+    }, [store]);
+    useEffect(refresh, [refresh]);
+    const save = async (id?: string, as?: string) => {
+        const st = getState();
+        if (!st) return;
+        try {
+            await store.save(as ?? name.trim(), st, id);
+            setName('');
+            refresh();
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not save');
+        }
+    };
+    return (
+        <div style={{ width: 280 }}>
+            <form
+                style={{ display: 'flex', gap: 6, padding: 6 }}
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    if (name.trim()) void save();
+                }}
+            >
+                <input className="fmc-input" placeholder="Layout name" aria-label="Layout name" value={name} onChange={(e) => setName(e.target.value)} />
+                <button type="submit" className="fmc-btn fmc-primary" disabled={!name.trim()}>
+                    Save
+                </button>
+            </form>
+            {error && <div className="fmc-group" style={{ color: 'var(--fmc-down)', textTransform: 'none' }}>{error}</div>}
+            <div className="fmc-group">Saved layouts</div>
+            {list === null && <div className="fmc-item fmc-mut">Loading…</div>}
+            {list?.length === 0 && <div className="fmc-item fmc-mut">Nothing saved yet</div>}
+            {list?.map((l) => (
+                <div key={l.id} style={{ display: 'flex', alignItems: 'center' }}>
+                    <button type="button" className="fmc-item" onClick={() => store.load(l.id).then(onLoad, (e) => setError(e instanceof Error ? e.message : 'Could not load'))}>
+                        <span>{l.name}</span>
+                        <span className="fmc-hint">{l.symbol}</span>
+                    </button>
+                    <IconButton icon="copy" title={`Save over ${l.name}`} onClick={() => void save(l.id, l.name)} />
+                    <IconButton icon="trash" title={`Delete ${l.name}`} onClick={() => store.remove(l.id).then(refresh)} />
+                </div>
+            ))}
+        </div>
+    );
+}
+
+interface ContextActions {
+    alert: (price: number) => void;
+    resetView: () => void;
+    copyPrice: (price: number) => void;
+    horizontalLine: (price: number, time: number) => void;
+    drawing: (action: 'delete' | 'clone' | 'lock' | 'hide' | 'front' | 'alert', id: string) => void;
+    indicator: (action: 'remove' | 'settings' | 'hide', uid: string) => void;
+    removeDrawings: () => void;
+    removeIndicators: () => void;
+}
+
+function ContextMenu({
+    at,
+    fmt,
+    drawing,
+    indicator,
+    canAlert,
+    close,
+    actions,
+}: {
+    at: NonNullable<NonNullable<Menu>['at']>;
+    fmt: (v: number) => string;
+    drawing?: Drawing;
+    indicator?: IndicatorInstance;
+    canAlert: boolean;
+    close: () => void;
+    actions: ContextActions;
+}) {
+    const run = (fn: () => void) => () => {
+        fn();
+        close();
+    };
+    if (drawing)
+        return (
+            <>
+                <div className="fmc-group">Drawing</div>
+                <MenuItem icon={Icons.copy} label="Clone" onClick={run(() => actions.drawing('clone', drawing.id))} />
+                <MenuItem icon={Icons[drawing.locked ? 'unlock' : 'lock']} label={drawing.locked ? 'Unlock' : 'Lock'} onClick={run(() => actions.drawing('lock', drawing.id))} />
+                <MenuItem icon={Icons.eyeOff} label="Hide" onClick={run(() => actions.drawing('hide', drawing.id))} />
+                <MenuItem label="Bring to front" onClick={run(() => actions.drawing('front', drawing.id))} />
+                {canAlert && (drawing.type === 'horizontalLine' || drawing.type === 'horizontalRay') && (
+                    <MenuItem icon={Icons.bell} label={`Add alert at ${fmt(drawing.points[0].price)}`} onClick={run(() => actions.drawing('alert', drawing.id))} />
+                )}
+                <MenuItem icon={Icons.trash} label="Delete" hint="Del" onClick={run(() => actions.drawing('delete', drawing.id))} />
+            </>
+        );
+    return (
+        <>
+            {indicator && (
+                <>
+                    <div className="fmc-group">{indicator.def.name}</div>
+                    <MenuItem icon={Icons.gear} label="Settings" onClick={run(() => actions.indicator('settings', indicator.uid))} />
+                    <MenuItem icon={Icons.eyeOff} label="Hide" onClick={run(() => actions.indicator('hide', indicator.uid))} />
+                    <MenuItem icon={Icons.trash} label="Remove" onClick={run(() => actions.indicator('remove', indicator.uid))} />
+                    <div className="fmc-hsep" />
+                </>
+            )}
+            {canAlert && <MenuItem icon={Icons.bell} label={`Add alert at ${fmt(at.price)}`} onClick={run(() => actions.alert(at.price))} />}
+            <MenuItem icon={Icons.horizontalLine} label={`Horizontal line at ${fmt(at.price)}`} onClick={run(() => actions.horizontalLine(at.price, at.time))} />
+            <MenuItem icon={Icons.copy} label={`Copy price ${fmt(at.price)}`} onClick={run(() => actions.copyPrice(at.price))} />
+            <MenuItem label="Reset chart view" hint="Dbl-click axis" onClick={run(actions.resetView)} />
+            <div className="fmc-hsep" />
+            <MenuItem icon={Icons.trash} label="Remove all drawings" onClick={run(actions.removeDrawings)} />
+            <MenuItem icon={Icons.trash} label="Remove all indicators" onClick={run(actions.removeIndicators)} />
+        </>
+    );
 }
 
 function AlertForm({ symbol, initial, onCreate }: { symbol: string; initial: number; onCreate: (price: number) => void }) {
@@ -179,7 +332,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const rootRef = useRef<HTMLDivElement>(null);
     const plotRef = useRef<HTMLDivElement>(null);
     const [chart, setChart] = useState<Chart | null>(null);
-    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; replay: ReplayController } | null>(null);
+    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; replay: ReplayController; marks: MarksLayer } | null>(null);
     const [replay, setReplay] = useState<ReplayState | null>(null);
     const [pickingReplay, setPickingReplay] = useState(false);
     const init = props.initialState;
@@ -220,7 +373,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const drawings = new DrawingManager(c);
         const lines = new PriceLines(c);
         const replayCtl = new ReplayController(c, price, feed);
-        parts.current = { price, volume: vol, feed, indicators, drawings, lines, replay: replayCtl };
+        const marks = new MarksLayer(c);
+        parts.current = { price, volume: vol, feed, indicators, drawings, lines, replay: replayCtl, marks };
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
         if (init?.drawings?.length) drawings.load(init.drawings);
@@ -229,6 +383,19 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             indicators.on('change', bump),
             drawings.history.subscribe(bump),
             replayCtl.on('change', (r) => setReplay(r.active ? { ...r } : null)),
+            c.on('contextMenu', (p) => {
+                const root = rootRef.current;
+                if (!root || !p.pane) return;
+                const r = c.element.getBoundingClientRect();
+                const hit = drawings.hitTest(p);
+                const ind = p.pane !== c.mainPane ? indicators.list().find((x) => x.pane === p.pane) : undefined;
+                if (hit) drawings.select(hit.drawing.id);
+                setMenu({
+                    kind: 'context',
+                    anchor: pointAnchor(r.left + p.x, r.top + p.y),
+                    at: { price: p.price, time: p.time, drawingId: hit?.drawing.id, indicatorUid: ind?.uid, paneIndex: c.panes.indexOf(p.pane) },
+                });
+            }),
             drawings.on('toolChange', (x) => setTool(x)),
             drawings.on('select', (d) => setSelected(d ? { ...d } : null)),
             drawings.on('change', () => {
@@ -252,6 +419,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             drawings.destroy();
             lines.destroy();
             replayCtl.destroy();
+            marks.destroy();
             c.destroy();
             parts.current = null;
             setChart(null);
@@ -307,6 +475,30 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         setPickingReplay(false);
         void parts.current.feed.load(symbol, interval);
     }, [chart, symbol, interval]);
+
+    // Marks from the datafeed, for the loaded date range.
+    useEffect(() => {
+        if (!chart || !parts.current || !datafeed.getMarks || !status?.symbol || status.loading) return;
+        const { price, marks } = parts.current;
+        let alive = true;
+        let first: number | undefined;
+        const fetchMarks = () => {
+            const data = price.getData();
+            if (!data.length || data[0].time === first) return;
+            first = data[0].time;
+            datafeed.getMarks!(status.symbol!.symbol, first, data[data.length - 1].time + chart.timeScale.intervalSeconds).then(
+                (m) => alive && marks.setMarks(m),
+                () => undefined,
+            );
+        };
+        fetchMarks();
+        const off = chart.on('seriesData', ({ series, kind }) => series === price && kind === 'data' && fetchMarks());
+        return () => {
+            alive = false;
+            off();
+            marks.setMarks([]);
+        };
+    }, [chart, datafeed, status?.symbol, status?.loading, status?.resolution]);
 
     // Replay: the next click on the chart picks the starting bar.
     useEffect(() => {
@@ -395,6 +587,42 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         };
     }, [chart, getState, onStateChange]);
 
+    const applyState = useCallback((st: Partial<ChartState>) => {
+        const p = parts.current;
+        if (!p) return;
+        if (st.symbol) setSymbol(st.symbol);
+        if (st.interval) setIntervalState(st.interval);
+        if (st.chartType) setChartType(st.chartType);
+        setBrick(st.brick ?? {});
+        if (st.scaleMode) setScaleMode(st.scaleMode);
+        if (st.timeZone) setTzChoice(st.timeZone);
+        setCompare(st.compare ?? []);
+        p.indicators.load(st.indicators ?? []);
+        p.drawings.load(st.drawings ?? []);
+    }, []);
+
+    const goTo = useCallback(
+        async (time: number) => {
+            const p = parts.current;
+            if (!chart || !p) return;
+            // Load older pages until the date is in the data (or there is no more history).
+            for (let k = 0; k < 40; k++) {
+                const first = p.price.getData()[0]?.time;
+                if (first === undefined || first <= time || p.feed.status.noMore) break;
+                await p.feed.loadMore();
+                if (p.price.getData()[0]?.time === first) break;
+            }
+            const ts = chart.timeScale;
+            const half = Math.max(10, Math.round(ts.width / ts.barSpacing / 2));
+            const i = ts.timeToIndex(time);
+            ts.setVisibleRange(i - half, i + half);
+            chart.setSyncedCrosshair(time);
+            chart.invalidate();
+            setTimeout(() => chart.setSyncedCrosshair(null), 2500);
+        },
+        [chart],
+    );
+
     const screenshot = useCallback(
         () =>
             new Promise<Blob | null>((resolve) => {
@@ -409,6 +637,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         indicators: parts.current?.indicators ?? null,
         drawings: parts.current?.drawings ?? null,
         getState,
+        setState: applyState,
+        goTo,
         screenshot,
     }));
 
@@ -488,6 +718,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     <IconButton icon="undo" title="Undo (Ctrl+Z)" disabled={!dm?.history.canUndo} onClick={() => dm?.undo()} />
                     <IconButton icon="redo" title="Redo (Ctrl+Y)" disabled={!dm?.history.canRedo} onClick={() => dm?.redo()} />
                     <span className="fmc-grow" />
+                    <IconButton icon="calendar" title="Go to date" onClick={(e) => openMenu('goto', e)} />
+                    {props.layoutStore && <IconButton icon="layouts" title="Saved layouts" onClick={(e) => openMenu('layouts', e)} />}
                     <IconButton
                         icon="replay"
                         title={replay ? 'Exit replay' : 'Bar replay'}
@@ -660,6 +892,53 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             onChange={(color) => {
                                 dm.update(selected.id, { style: { color } });
                                 setMenu(null);
+                            }}
+                        />
+                    )}
+                    {menu.kind === 'goto' && (
+                        <GoToForm
+                            onGo={(t) => {
+                                setMenu(null);
+                                void goTo(t);
+                            }}
+                        />
+                    )}
+                    {menu.kind === 'layouts' && props.layoutStore && <LayoutsMenu store={props.layoutStore} getState={getState} onLoad={(st) => (applyState(st), setMenu(null))} />}
+                    {menu.kind === 'context' && menu.at && (
+                        <ContextMenu
+                            at={menu.at}
+                            fmt={(v) => chart?.panes[menu.at!.paneIndex]?.priceScale.format(v) ?? String(v)}
+                            drawing={menu.at.drawingId ? dm?.list.find((d) => d.id === menu.at!.drawingId) : undefined}
+                            indicator={menu.at.indicatorUid ? im?.get(menu.at.indicatorUid) : undefined}
+                            canAlert={!!props.onCreateAlert && menu.at.paneIndex === 0}
+                            close={() => setMenu(null)}
+                            actions={{
+                                alert: (price) => props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol),
+                                resetView: () => {
+                                    chart?.timeScale.scrollToRealtime();
+                                    chart?.panes.forEach((pn) => (pn.priceScale.autoScale = true));
+                                    chart?.invalidate();
+                                },
+                                copyPrice: (price) => void navigator.clipboard?.writeText(chart?.mainPane.priceScale.format(price) ?? String(price)),
+                                horizontalLine: (price, time) => dm?.add('horizontalLine', [{ time, price }], {}, menu.at!.paneIndex),
+                                drawing: (action, id) => {
+                                    if (!dm) return;
+                                    const d = dm.list.find((x) => x.id === id);
+                                    if (!d) return;
+                                    if (action === 'delete') dm.remove(id);
+                                    if (action === 'clone') dm.clone(id);
+                                    if (action === 'lock') dm.update(id, { locked: !d.locked });
+                                    if (action === 'hide') dm.update(id, { visible: false });
+                                    if (action === 'front') dm.bringToFront(id);
+                                    if (action === 'alert') props.onCreateAlert?.(d.points[0].price, status?.symbol?.symbol ?? symbol);
+                                },
+                                indicator: (action, uid) => {
+                                    if (action === 'remove') im?.remove(uid);
+                                    if (action === 'settings') setDialog({ kind: 'indicatorSettings', uid });
+                                    if (action === 'hide') im?.update(uid, { visible: false });
+                                },
+                                removeDrawings: () => dm?.deleteAll(),
+                                removeIndicators: () => im?.clear(),
                             }}
                         />
                     )}

@@ -2,7 +2,9 @@ import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
 import type { PriceLine } from '@finmates/charts-core';
-import { FinmatesChart, FinmatesMultiChart, Sparkline, type ChartState } from '@finmates/charts-react';
+import { FinmatesChart, FinmatesMultiChart, Sparkline, localLayoutStore, type ChartState } from '@finmates/charts-react';
+
+const layouts = localLayoutStore();
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
 
@@ -66,6 +68,7 @@ function App() {
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                     onReady={(api) => void Object.assign(window, { fm: api })}
+                    layoutStore={layouts}
                     priceLines={symbol === 'BTC' ? lines : []}
                     onPriceLineMove={(l, price) => setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, price: Math.round(price * 100) / 100 } : x)))}
                     onPriceLineCancel={(l) => setLines((ls) => ls.filter((x) => x.id !== l.id))}

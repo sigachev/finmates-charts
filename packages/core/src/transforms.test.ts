@@ -48,3 +48,16 @@ describe('price-action bars', () => {
         r.slice(0, -1).forEach((b) => expect(b.high - b.low).toBeCloseTo(1, 9));
     });
 });
+
+import { PriceScale } from './priceScale';
+
+describe('indexed scale', () => {
+    it('shows the base as 100 and converts back', () => {
+        const ps = new PriceScale();
+        ps.mode = 'indexed';
+        ps.base = 200;
+        expect(ps.transform(250)).toBe(125);
+        expect(ps.untransform(125)).toBe(250);
+        expect(ps.format(250)).toBe('125.00');
+    });
+});

@@ -71,6 +71,18 @@ export const demoDatafeed: Datafeed = {
         }, 1000);
         return () => clearInterval(id);
     },
+    async getMarks(symbol, from, to) {
+        // A few made-up trades and news items so the marks layer has something to show.
+        const bars = demoMinuteBars(symbol).filter((b) => b.time >= from && b.time <= to);
+        if (bars.length < 3000) return [];
+        const at = (k: number) => bars[Math.floor(bars.length * k)];
+        return [
+            { time: at(0.55).time, kind: 'buy', text: `Bought ${symbol} at ${at(0.55).close.toFixed(2)}` },
+            { time: at(0.72).time, kind: 'sell', text: `Sold ${symbol} at ${at(0.72).close.toFixed(2)}` },
+            { time: at(0.8).time, kind: 'news', text: `${symbol}: exchange lists new perpetual futures` },
+            { time: at(0.92).time, kind: 'alert', text: 'Price alert triggered' },
+        ];
+    },
     async searchSymbols(query: string) {
         return Object.entries(SYMBOLS)
             .filter(([s, v]) => s.includes(query.toUpperCase()) || v.name.toLowerCase().includes(query.toLowerCase()))
