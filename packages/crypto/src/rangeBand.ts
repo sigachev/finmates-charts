@@ -158,12 +158,13 @@ export class RangeBand {
             ctx.fillText(text, x0 + 8, yU - 4 < v.top + 12 ? yU + 16 : yU - 4);
         }
         const pct = ((Math.max(this.o.lower, this.o.upper) / Math.min(this.o.lower, this.o.upper) - 1) * 100).toFixed(1);
-        ctx.textAlign = 'right';
+        // Top-left inside the band: the right side is often taken by a liquidity profile.
+        ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillStyle = v.theme.textMuted;
         const share = this.timeInRange();
         const life = share === null ? '' : ` · in range ${Math.round(share * 100)}% of the time`;
-        ctx.fillText(`${this.inRange() ? 'In range' : 'Out of range'} · width ${pct}%${life}`, x1 - 8, yU + 4);
+        ctx.fillText(`${this.inRange() ? 'In range' : 'Out of range'} · width ${pct}%${life}`, x0 + 8, yU + 4);
     }
 
     /** One column per bar of the position's life: in-range colour when the close was inside, else the warning colour. */
