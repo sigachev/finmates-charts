@@ -109,6 +109,22 @@ describe('time scale', () => {
     });
 });
 
+describe('fit all', () => {
+    it('spreads any number of bars over the full width', () => {
+        const ts = new TimeAxis();
+        ts.width = 300;
+        ts.setTimes([0, 60, 120], 60);
+        ts.fitAll();
+        expect(ts.pxPerBar).toBe(100);
+        expect(ts.indexToX(0)).toBe(50);
+        expect(ts.indexToX(2)).toBe(250);
+        ts.setTimes(Array.from({ length: 3000 }, (_, i) => i * 60), 60);
+        ts.fitAll();
+        expect(ts.indexToX(0)).toBeCloseTo(0.05);
+        expect(ts.indexToX(2999)).toBeCloseTo(299.95);
+    });
+});
+
 describe('price scale', () => {
     it('round-trips prices in every mode', () => {
         for (const mode of ['normal', 'log', 'percent'] as const) {

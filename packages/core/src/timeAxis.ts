@@ -113,6 +113,13 @@ export class TimeAxis {
         this.clampOffset();
     }
 
+    /** Every bar across the full width, whatever the number of bars (ignores the zoom limits). */
+    fitAll(): void {
+        if (this.count === 0 || this.width <= 0) return;
+        this.pxPerBar = this.width / this.count;
+        this.rightPad = 0;
+    }
+
     /** Shows indices from..to across the full width. */
     showIndices(from: number, to: number): void {
         if (to <= from || this.width <= 0) return;

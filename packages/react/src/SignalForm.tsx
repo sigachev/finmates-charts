@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flipSignal, riskReward, tidyPrice, withLevel, type SignalLevel, type TradeSignal } from '@finmates/charts-core';
 
 const show = (v: number | undefined) => (v === undefined ? '' : String(tidyPrice(v)));
@@ -60,6 +60,7 @@ export function SignalForm({
     busy,
     error,
     actionLabel,
+    extras,
     onChange,
     onCancel,
     onSubmit,
@@ -69,6 +70,8 @@ export function SignalForm({
     busy?: boolean;
     error?: string | null;
     actionLabel: string;
+    /** More fields, shown above the buttons. */
+    extras?: ReactNode;
     onChange: (next: TradeSignal) => void;
     onCancel: () => void;
     onSubmit: () => void;
@@ -105,7 +108,17 @@ export function SignalForm({
                     </button>
                 ))}
             </div>
-            <PriceField label="Entry" color={draft.side === 'long' ? 'var(--fmc-up)' : 'var(--fmc-down)'} value={draft.entry} onChange={(v) => v !== undefined && set('entry', v)} />
+            {draft.lockEntry ? (
+                <div className="fmc-signal-row">
+                    <span style={{ color: draft.side === 'long' ? 'var(--fmc-up)' : 'var(--fmc-down)', fontWeight: 600 }}>Entry</span>
+                    <span className="fmc-num" style={{ flex: 1, padding: '0 8px' }}>
+                        {show(draft.entry)}
+                    </span>
+                    <span className="fmc-mut">price now</span>
+                </div>
+            ) : (
+                <PriceField label="Entry" color={draft.side === 'long' ? 'var(--fmc-up)' : 'var(--fmc-down)'} value={draft.entry} onChange={(v) => v !== undefined && set('entry', v)} />
+            )}
             <PriceField label="Target" color="var(--fmc-up)" optional value={draft.target} hint={pct(draft.entry, draft.target)} onChange={(v) => set('target', v)} />
             <PriceField label="Stop" color="var(--fmc-down)" optional value={draft.stop} hint={pct(draft.entry, draft.stop)} onChange={(v) => set('stop', v)} />
             <div className="fmc-mut" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
@@ -114,6 +127,7 @@ export function SignalForm({
                     {rr !== null ? `Risk/reward ${rr.toFixed(2)}` : ''}
                 </span>
             </div>
+            {extras}
             {error && (
                 <div role="alert" style={{ color: 'var(--fmc-down)' }}>
                     {error}

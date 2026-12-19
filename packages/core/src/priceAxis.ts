@@ -7,6 +7,8 @@ import type { PriceAxisMode } from './types';
 export class PriceAxis {
     mode: PriceAxisMode = 'normal';
     autoFit = true;
+    /** Your own text for values on this axis and its labels (e.g. "$1.2K"). Not used on percent and indexed scales. */
+    formatter?: (value: number) => string;
     /** Fractions of the height kept empty at the top and bottom. */
     marginTop = 0.08;
     marginBottom = 0.08;
@@ -119,6 +121,7 @@ export class PriceAxis {
 
     /** Text for a price on this scale. */
     format(price: number, precision?: number): string {
+        if (this.formatter && this.mode !== 'percent' && this.mode !== 'indexed') return this.formatter(price);
         if (this.mode === 'percent') {
             const v = this.transform(price);
             return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;

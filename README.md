@@ -60,7 +60,7 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 | `@finmates/charts-indicators` | 33 indicators and a manager that keeps them up to date as new bars arrive. |
 | `@finmates/charts-drawings` | 21 drawing tools with select, move, edit, magnet, settings, undo and redo. |
 | `@finmates/charts-crypto` | DeFi views: LP range band, liquidity and volume profiles, event markers, expected-move cone, option strikes, pool tick math. |
-| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<Sparkline>` and saved layouts. |
+| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>` (plain lines, areas and bars over time), `<Sparkline>` and saved layouts. |
 
 ## Quick start
 
@@ -137,6 +137,30 @@ return { symbol: 'AAPL', name: 'Apple', type: 'stock', exchange: 'NASDAQ', timez
 ```
 
 The toolbars, menus and dialogs take their colors from the same theme.
+
+### Plain time charts
+
+For a value over time without toolbars (portfolio value, profit per month, pool history, a price inside an article):
+
+```tsx
+import { TimeChart } from '@finmates/charts-react';
+
+<TimeChart
+    height={260}
+    theme="dark"
+    themeOverrides={{ background: 'transparent' }}
+    format={(v) => `$${Math.round(v).toLocaleString('en-US')}`}
+    series={[
+        { id: 'value', type: 'area', data: value },                       // [{ time, value }], oldest first
+        { id: 'invested', type: 'stepLine', lineStyle: 'dashed', color: '#8b8f98', lineWidth: 1, data: invested },
+    ]}
+    marks={[{ time: depositDay, kind: 'buy', shape: 'up', caption: '+$1,500' }]}
+    lines={[{ id: 'goal', kind: 'custom', price: 30000, title: 'Goal' }]}
+    onHover={(h) => setShown(h ? h.values.value : null)}                  // null when the pointer leaves
+/>
+```
+
+Series types are the same as the big chart (`line`, `area`, `stepLine`, `histogram`, `baseline`, `candles`...). Series with different dates line up on one time axis. By default the view is fixed and shows everything, and the page scrolls normally over it (wheel and touch); `interactive` lets the reader drag and pinch.
 
 ### Sparklines for lists
 

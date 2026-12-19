@@ -16,7 +16,7 @@ Time is always **Unix seconds (UTC)**. Prices are plain numbers. Everything a us
 | `@finmates/charts-indicators` | `packages/indicators` | 33 indicators, `IndicatorManager`, `registerIndicator`. |
 | `@finmates/charts-drawings` | `packages/drawings` | 62 drawing tools, `DrawingManager`. |
 | `@finmates/charts-crypto` | `packages/crypto` | LP range band, liquidity/volume profile, event marks, expected-move cone, option strikes, pool math. |
-| `@finmates/charts-react` | `packages/react` | `<FinmatesChart>` (full chart with toolbars), `<FinmatesMultiChart>`, `<Sparkline>`, save/restore. |
+| `@finmates/charts-react` | `packages/react` | `<FinmatesChart>` (full chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>`, `<Sparkline>`, save/restore. |
 | playground | `apps/playground` | Demo and the page the browser tests drive. |
 
 Dependencies point one way: react → drawings, indicators, crypto → core. Core must never import from the others.
@@ -26,6 +26,7 @@ Dependencies point one way: react → drawings, indicators, crypto → core. Cor
 | You need | Use |
 |---|---|
 | A full trading chart in a React page | `<FinmatesChart datafeed symbol />` |
+| A value over time without toolbars (portfolio value, profit per month, a chart in an article) | `<TimeChart series={[{ id, type, data }]} format marks lines onHover />` |
 | A tiny chart in a table row or card | `<Sparkline data={[...]} type="line|area|bars|candles" />` |
 | Several charts side by side | `<FinmatesMultiChart symbols layout="4" />` |
 | A chart without React | `mountChart(el)` + `DataController`, or `series.setPoints(bars)` yourself |
@@ -82,6 +83,8 @@ Rules of the component:
 - Features appear when their callback is given: `onCreateAlert` → bell and "Add alert at…"; `onCreateSignal` → "New signal", the **+** on the price axis, Alt+S; `layoutStore` → saved layouts; `onShare` → share button; `datafeed.findSymbols` → search and compare.
 - `ChartState` = `{ version, symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings (per symbol), display }`. Always read saved states through `migrateChartState`.
 - The ref gives `chart`, `indicators`, `drawings`, `getState()`, `setState()`, `goTo(time)`, `screenshot()`.
+- `signalEntry="market"`: a new signal opens at the price right now (the entry follows the last price and can't be moved). `signalExtras` adds your own fields to the form (duration, reason); keep their values in your app and read them in `onCreateSignal`.
+- `<TimeChart>` is controlled by its props: pass new `series` to change data. Its view is fixed (fits everything, page scrolls over it) unless `interactive`. Engine switches behind it: `chart.configure({ scroll: false, fitAll: true, wheel: false })`, `chart.setTimes(times)`, `pane.priceAxis.formatter`.
 - Give the chart a height: it fills its parent (`height: 100%`), so the parent needs one.
 
 ## The engine, without React

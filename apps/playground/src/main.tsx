@@ -8,6 +8,7 @@ const layouts = localLayoutStore();
 import { TOOLS } from '@finmates/charts-drawings';
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
+import { TimeDemo } from './TimeDemo';
 import { runBench } from './bench';
 
 Object.assign(window, { runBench, fmToolTypes: TOOLS.map((t) => t.type), fmToolPoints: TOOLS.map((t) => (isFinite(t.points) ? t.points : 5)) });
@@ -60,6 +61,12 @@ function App() {
         return (
             <div style={{ height: '100%', padding: 8, background: bg }}>
                 <FinmatesMultiChart datafeed={demoDatafeed} symbols={['BTC', 'ETH', 'SOL', 'BTC']} layout="4" theme={theme} timeZone="UTC" defaultIndicators={[{ type: 'ema', inputs: { length: 21 } }]} />
+            </div>
+        );
+    if (params.get('demo') === 'time')
+        return (
+            <div style={{ minHeight: '100%', background: bg, color: text }}>
+                <TimeDemo theme={theme} />
             </div>
         );
     if (params.get('demo') === 'lp')

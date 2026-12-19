@@ -19,6 +19,8 @@ export interface TradeSignal {
     time?: Time;
     /** The three lines can be dragged. */
     editable?: boolean;
+    /** The entry can't be dragged (it is the price at the moment the signal is published); target and stop still can. */
+    lockEntry?: boolean;
     /** Shows a × on the entry line. */
     cancellable?: boolean;
     /** Closed or someone else's: drawn faded. */
@@ -124,6 +126,7 @@ export class SignalLevels {
                 if (this.drag) return 'ns-resize';
                 const h = this.hit(p);
                 if (!h) return undefined;
+                if (h.level === 'entry' && h.signal.lockEntry) return 'default';
                 return h.level !== 'cancel' && h.signal.editable ? 'ns-resize' : 'pointer';
             },
         });
@@ -291,7 +294,8 @@ export class SignalLevels {
         const h = this.hit(p);
         if (!h) return false;
         if (h.level === 'cancel') this.events.onCancel?.(h.signal);
-        else if (h.signal.editable) this.drag = { signal: h.signal, level: h.level, next: h.signal };
+        else if (h.signal.editable && !(h.signal.lockEntry && h.level === 'entry')) this.drag = { signal: h.signal, level: h.level, next: h.signal };
+        else if (h.signal.editable) return true;
         else this.events.onClick?.(h.signal);
         return true;
     }

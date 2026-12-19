@@ -1,4 +1,4 @@
-import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
     mountChart,
     darkTheme,
@@ -119,6 +119,13 @@ export interface FinmatesChartProps {
     onCreateSignal?: (signal: { symbol: string; side: 'long' | 'short'; entry: number; target?: number; stop?: number }) => void | Promise<void>;
     /** Text of the confirm button of a new signal. Default "Create signal". */
     signalActionLabel?: string;
+    /**
+     * 'market': a new signal always opens at the price right now. The entry follows the last price and
+     * can't be typed or dragged; only target and stop are chosen. Default 'free'.
+     */
+    signalEntry?: 'free' | 'market';
+    /** More fields for a new signal, shown in the form above its buttons (how long it runs, a reason...). */
+    signalExtras?: ReactNode;
     /** Shows a share button; you get a picture of the chart and its state (symbol, interval, indicators, drawings). */
     onShare?: (share: { picture: Blob | null; state: ChartState | null }) => void;
     /** Where named indicator sets are kept (default: this browser). */
@@ -689,6 +696,19 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     // The + on the price axis is there when a click can do something.
     const canAlert = !!props.onCreateAlert;
     const canSignal = !!props.onCreateSignal;
+
+    // A signal that opens at the market price: its entry follows the live price until it is published.
+    const draftLocked = !!draft?.lockEntry;
+    useEffect(() => {
+        if (!chart || !draftLocked) return;
+        const price = parts.current?.price;
+        return chart.on('seriesData', ({ series }) => {
+            if (series !== price) return;
+            const last = price.lastPoint();
+            const now = last ? ('close' in last ? last.close : last.value) : 0;
+            if (now > 0) setDraft((d) => (d && d.lockEntry && d.entry !== now ? { ...d, entry: now } : d));
+        });
+    }, [chart, draftLocked]);
     useEffect(() => {
         chart?.configure({ axisPlus: canAlert || canSignal });
     }, [chart, canAlert, canSignal]);
@@ -1020,7 +1040,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const at = price && price > 0 ? price : lastPrice();
         if (!(at > 0)) return;
         setDraftError(null);
-        setDraft({ ...draftSignal(at, draft?.side ?? 'long'), label: 'New', cancellable: true });
+        const market = props.signalEntry === 'market';
+        const entry = market ? lastPrice() : at;
+        if (!(entry > 0)) return;
+        setDraft({ ...draftSignal(entry, draft?.side ?? 'long'), label: 'New', cancellable: true, lockEntry: market });
         setMenu(null);
     };
     const submitSignal = async () => {
@@ -1286,6 +1309,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     busy={draftBusy}
                     error={draftError}
                     actionLabel={props.signalActionLabel ?? 'Create signal'}
+                    extras={props.signalExtras}
                     onChange={setDraft}
                     onCancel={() => setDraft(null)}
                     onSubmit={() => void submitSignal()}

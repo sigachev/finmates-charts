@@ -18,6 +18,15 @@ export interface ChartSettings {
     grid: boolean;
     /** Wheel zooms (true) or scrolls (false). */
     wheelZoom: boolean;
+    /** false: the wheel is left to the page (charts inside a scrolling page). */
+    wheel: boolean;
+    /**
+     * false: a fixed view. No dragging, zooming or stretching the axes; hovering still shows values, lines
+     * with handlers can still be dragged, and on touch screens the page scrolls under the finger.
+     */
+    scroll: boolean;
+    /** Always shows all the data across the full width (small charts with a fixed view). */
+    fitAll: boolean;
     /** Time left in the current bar, under the last price on the axis. */
     countdown: boolean;
     /** Marks the highest and lowest visible prices. */
@@ -120,6 +129,7 @@ export class Chart extends Emitter<ChartEvents> {
     private priceAxisWidth = 60;
     private mainSeries: Series | null = null;
     private maximized: Pane | null = null;
+    private fixedTimes: Time[] | null = null;
     private indexOf = new Map<Time, number>();
     private handlers: InteractionHandler[] = [];
     private drag: DragMode | null = null;
@@ -148,6 +158,9 @@ export class Chart extends Emitter<ChartEvents> {
             crosshair: 'magnet',
             grid: true,
             wheelZoom: true,
+            wheel: true,
+            scroll: true,
+            fitAll: false,
             countdown: false,
             highLow: false,
             dayBreaks: false,
@@ -157,7 +170,7 @@ export class Chart extends Emitter<ChartEvents> {
             ...options,
         };
         this.root = document.createElement('div');
-        this.root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;user-select:none;touch-action:none;';
+        this.root.style.cssText = `position:relative;width:100%;height:100%;overflow:hidden;user-select:none;touch-action:${this.options.scroll ? 'none' : 'pan-y'};`;
         this.base = document.createElement('canvas');
         this.overlay = document.createElement('canvas');
         for (const c of [this.base, this.overlay]) {
@@ -268,6 +281,17 @@ export class Chart extends Emitter<ChartEvents> {
         Object.assign(this.options, options);
         if (options.interval !== undefined) this.rebuildTimeline();
         if (options.countdown !== undefined) this.syncClock();
+        if (options.scroll !== undefined) this.root.style.touchAction = this.options.scroll ? 'none' : 'pan-y';
+        this.invalidate();
+    }
+
+    /**
+     * Sets the time axis yourself instead of taking it from the main series: every series is then placed
+     * on these times. Use it when several series don't share the same points. null goes back to the main series.
+     */
+    setTimes(times: readonly Time[] | null): void {
+        this.fixedTimes = times ? [...new Set(times)].sort((a, b) => a - b) : null;
+        this.rebuildTimeline();
         this.invalidate();
     }
 
@@ -404,6 +428,7 @@ export class Chart extends Emitter<ChartEvents> {
         const plotHeight = Math.max(0, this.height - this.options.timeAxisHeight);
         this.priceAxisWidth = this.measureAxisWidth();
         this.timeAxis.width = Math.max(0, this.width - this.priceAxisWidth);
+        if (this.options.fitAll) this.timeAxis.fitAll();
         const big = this.maximized && this.panes.includes(this.maximized) ? this.maximized : null;
         const share = (p: Pane) => (big ? (p === big ? 1 : 0) : p.collapsed ? 0 : p.weight);
         // Collapsed panes keep a thin strip so their name stays visible and they can be opened again.
@@ -488,7 +513,7 @@ export class Chart extends Emitter<ChartEvents> {
         const ts = this.timeAxis;
         const lastTime = (): Time | undefined => ts.getTimes()[ts.count - 1];
         let from: Time | undefined = change.kind === 'data' ? undefined : change.from;
-        if (s === this.mainSeries) {
+        if (s === this.mainSeries && !this.fixedTimes) {
             if (from === undefined || !this.extendTimeline(s, from)) {
                 this.rebuildTimeline();
                 from = undefined;
@@ -530,8 +555,7 @@ export class Chart extends Emitter<ChartEvents> {
     }
 
     private rebuildTimeline(): void {
-        const data = this.mainSeries?.getDisplayData() ?? [];
-        const times = data.map((p) => p.time);
+        const times = this.fixedTimes ?? (this.mainSeries?.getDisplayData() ?? []).map((p) => p.time);
         const oldCount = this.timeAxis.count;
         const oldFirst = this.timeAxis.getTimes()[0];
         this.indexOf = new Map(times.map((t, i) => [t, i]));
@@ -621,6 +645,7 @@ export class Chart extends Emitter<ChartEvents> {
         const dpr = this.dpr;
         const ts = this.timeAxis;
         const axisW = this.priceAxisWidth;
+        if (this.options.fitAll) ts.fitAll();
         this.autoscale();
         // Axis width can change with the visible prices; re-layout once if it did.
         const wanted = this.measureAxisWidth();
@@ -633,6 +658,8 @@ export class Chart extends Emitter<ChartEvents> {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.font = `${t.fontSize}px ${t.fontFamily}`;
         ctx.textBaseline = 'middle';
+        // Cleared first so a transparent background shows what is behind the chart.
+        ctx.clearRect(0, 0, this.width, this.height);
         ctx.fillStyle = t.background;
         ctx.fillRect(0, 0, this.width, this.height);
         this.base.dataset.bg = t.background;
@@ -1128,6 +1155,19 @@ export class Chart extends Emitter<ChartEvents> {
         this.stopKinetic();
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.overlay.setPointerCapture(e.pointerId);
+        if (!this.options.scroll) {
+            // A fixed view: only layers with handlers (draggable lines) react to a press.
+            const p = this.pointerFor(e);
+            if (this.region(p.x, p.y) !== 'plot') return;
+            for (const h of this.handlers) {
+                if (h.pointerDown?.(p)) {
+                    this.drag = { kind: 'handler', handler: h };
+                    this.invalidate();
+                    return;
+                }
+            }
+            return;
+        }
         if (this.pointers.size === 2) {
             const [a, b] = [...this.pointers.values()];
             this.drag = null;
@@ -1288,6 +1328,7 @@ export class Chart extends Emitter<ChartEvents> {
     }
 
     private onWheel(e: WheelEvent): void {
+        if (!this.options.wheel || !this.options.scroll) return;
         e.preventDefault();
         this.stopKinetic();
         const p = this.pointerFor(e);

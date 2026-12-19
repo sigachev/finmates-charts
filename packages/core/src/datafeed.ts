@@ -30,6 +30,12 @@ export interface BarMark {
     label?: string;
     text?: string;
     color?: string;
+    /** 'up' and 'down' draw a small arrow instead of a lettered dot. */
+    shape?: 'dot' | 'up' | 'down';
+    /** Under the bar (true) or over it (false). Default: by kind. */
+    below?: boolean;
+    /** Short text always shown next to the mark, e.g. "+$500". */
+    caption?: string;
 }
 
 /** The only way data gets into a chart. */

@@ -2,7 +2,7 @@ import { mountChart, SignalLevels, draftSignal, type Datafeed, type TradeSignal 
 import { IndicatorManager, registerIndicator } from '@finmates/charts-indicators';
 import { DrawingManager } from '@finmates/charts-drawings';
 import { RangeBand } from '@finmates/charts-crypto';
-import { FinmatesChart, Sparkline, migrateChartState } from '@finmates/charts-react';
+import { FinmatesChart, Sparkline, TimeChart, migrateChartState } from '@finmates/charts-react';
 declare const feed: Datafeed;
 const chart = mountChart(document.body, {});
 const s = chart.mainPane.newSeries('candles');
@@ -16,3 +16,7 @@ registerIndicator({ id: 'mid', name: 'Midpoint', shortName: 'MID', category: 'Ot
 chart.collapsePane(chart.mainPane, false);
 export const a = <FinmatesChart datafeed={feed} symbol="BTC" signals={[sig]} onCreateSignal={(x) => void x.entry} />;
 export const b = <Sparkline data={[1, 2, 3]} />;
+chart.setTimes([1, 2, 3]);
+chart.configure({ scroll: false, fitAll: true, wheel: false });
+export const c = <TimeChart series={[{ id: 'v', type: 'area', data: [{ time: 1, value: 2 }] }]} marks={[{ time: 1, kind: 'buy', shape: 'up', caption: '+$5' }]} format={(v) => `$${v}`} onHover={(h) => void h?.values.v} />;
+export const d = <FinmatesChart datafeed={feed} symbol="BTC" signalEntry="market" signalExtras={<span />} />;

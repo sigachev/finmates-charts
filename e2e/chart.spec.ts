@@ -446,6 +446,28 @@ test.describe('other pages', () => {
         });
     }
 
+    test('plain time charts: hover reports values, the page scrolls over a fixed chart', async ({ page }) => {
+        const errors = watchErrors(page);
+        await page.goto('/?demo=time');
+        await page.waitForTimeout(800);
+        const box = (await page.getByTestId('time-value').boundingBox())!;
+        await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5);
+        await expect(page.getByTestId('time-hover')).toContainText('value $');
+        await expect(page.getByTestId('time-hover')).toContainText('put in $');
+        // A fixed chart leaves the wheel to the page and can't be dragged away.
+        const prevented = await page.evaluate(() => {
+            const el = document.querySelector('[data-testid="time-value"] canvas:last-of-type')!;
+            const e = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+            el.dispatchEvent(e);
+            return e.defaultPrevented;
+        });
+        expect(prevented).toBe(false);
+        await page.mouse.move(-1, -1);
+        await page.mouse.move(box.x + 5, box.y + box.height + 30);
+        await expect(page.getByTestId('time-hover')).toHaveText('Value and money put in');
+        expect(errors).toEqual([]);
+    });
+
     test('100,000 bars with five indicators stay fast', async ({ page }) => {
         await page.goto('/?demo=lp');
         await page.evaluate(() => {
