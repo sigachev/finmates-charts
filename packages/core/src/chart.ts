@@ -113,6 +113,7 @@ export class Chart extends Emitter<ChartEvents> {
     private kinetic = 0;
     private resizeObserver: ResizeObserver;
     private historyAskedFor: Time | null = null;
+    private syncedTime: Time | null = null;
     private lastRange = '';
     private destroyed = false;
 
@@ -690,6 +691,42 @@ export class Chart extends Emitter<ChartEvents> {
             ctx.restore();
         }
         this.drawCrosshair(ctx);
+        if (!this.crosshair && this.syncedTime !== null) this.drawSyncedCrosshair(ctx);
+    }
+
+    /** Crosshair time from another chart (multi-chart layouts): a vertical line at that time. */
+    setSyncedCrosshair(time: Time | null): void {
+        if (time === this.syncedTime) return;
+        this.syncedTime = time;
+        this.invalidateOverlay();
+    }
+
+    /** Shows the bars between two times (other charts in a layout follow the same dates). */
+    setVisibleTimeRange(from: Time, to: Time): void {
+        const ts = this.timeScale;
+        ts.setVisibleRange(ts.timeToIndex(from), ts.timeToIndex(to));
+        this.invalidate();
+    }
+
+    visibleTimeRange(): { from: Time; to: Time } | null {
+        const ts = this.timeScale;
+        if (!ts.count) return null;
+        const r = ts.logicalRange();
+        return { from: ts.indexToTime(Math.round(r.from)), to: ts.indexToTime(Math.round(r.to)) };
+    }
+
+    private drawSyncedCrosshair(ctx: CanvasRenderingContext2D): void {
+        const ts = this.timeScale;
+        if (!ts.count || this.syncedTime === null) return;
+        const x = crisp(ts.indexToX(ts.timeToIndex(this.syncedTime)), this.dpr);
+        if (x < 0 || x > ts.width) return;
+        ctx.strokeStyle = this.options.theme.crosshair;
+        setLineStyle(ctx, 'dashed', 1);
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, this.height - this.options.timeAxisHeight);
+        ctx.stroke();
+        ctx.setLineDash([]);
     }
 
     private drawCrosshair(ctx: CanvasRenderingContext2D): void {

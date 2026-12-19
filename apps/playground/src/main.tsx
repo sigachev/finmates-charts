@@ -1,7 +1,7 @@
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
-import { FinmatesChart, Sparkline, type ChartState } from '@finmates/charts-react';
+import { FinmatesChart, FinmatesMultiChart, Sparkline, type ChartState } from '@finmates/charts-react';
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
 
@@ -33,6 +33,12 @@ function App() {
             }),
         [],
     );
+    if (params.get('demo') === 'multi')
+        return (
+            <div style={{ height: '100%', padding: 8, background: bg }}>
+                <FinmatesMultiChart datafeed={demoDatafeed} symbols={['BTC', 'ETH', 'SOL', 'BTC']} layout="4" theme={theme} timeZone="UTC" defaultIndicators={[{ type: 'ema', inputs: { length: 21 } }]} />
+            </div>
+        );
     if (params.get('demo') === 'lp')
         return (
             <div style={{ height: '100%', padding: 8, background: bg, color: text, font: '13px -apple-system, Segoe UI, Roboto, sans-serif' }}>
