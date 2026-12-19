@@ -1,0 +1,549 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+    createChart,
+    darkTheme,
+    lightTheme,
+    DataController,
+    resolutionLabel,
+    withAlpha,
+    type Chart,
+    type ChartTheme,
+    type Datafeed,
+    type DataStatus,
+    type PriceScaleMode,
+    type Resolution,
+    type Series,
+    type SeriesType,
+    type TimeZoneMode,
+} from '@finmates/charts-core';
+import { DrawingManager, TOOLS, type Drawing, type MagnetMode, type ToolDef } from '@finmates/charts-drawings';
+import { IndicatorManager, type IndicatorInstance, type IndicatorState } from '@finmates/charts-indicators';
+import { IndicatorPicker, IndicatorSettings, SymbolSearch } from './dialogs';
+import { Icons } from './icons';
+import { Legend } from './Legend';
+import { injectCss, themeVars } from './styles';
+import { ColorPicker, IconButton, MenuItem, Popover } from './ui';
+
+export const CHART_TYPES: { type: SeriesType; label: string }[] = [
+    { type: 'candles', label: 'Candles' },
+    { type: 'hollowCandles', label: 'Hollow candles' },
+    { type: 'heikinAshi', label: 'Heikin Ashi' },
+    { type: 'bars', label: 'Bars' },
+    { type: 'line', label: 'Line' },
+    { type: 'stepLine', label: 'Step line' },
+    { type: 'area', label: 'Area' },
+    { type: 'baseline', label: 'Baseline' },
+    { type: 'histogram', label: 'Columns' },
+    { type: 'dots', label: 'Dots' },
+];
+
+/** Everything needed to restore a chart: save it with your user, load it back with `initialState`. */
+export interface ChartState {
+    version: 1;
+    symbol: string;
+    interval: Resolution;
+    chartType: SeriesType;
+    scaleMode: PriceScaleMode;
+    timeZone: TimeZoneMode;
+    indicators: IndicatorState[];
+    drawings: Drawing[];
+}
+
+export interface FinmatesChartProps {
+    datafeed: Datafeed;
+    symbol: string;
+    interval?: Resolution;
+    /** Interval buttons on the toolbar. */
+    intervals?: Resolution[];
+    chartType?: SeriesType;
+    theme?: 'dark' | 'light';
+    /** Your own colors on top of the light or dark theme (background, up/down, fonts...). */
+    themeOverrides?: Partial<ChartTheme>;
+    /** 'exchange' uses the symbol's own time zone (stocks), else 'local', 'UTC' or an IANA zone. */
+    timeZone?: TimeZoneMode | 'exchange';
+    volume?: boolean;
+    /** Default indicators on a fresh chart, e.g. [{ type: 'ema', inputs: { length: 21 } }]. */
+    defaultIndicators?: { type: string; inputs?: Record<string, number | string | boolean> }[];
+    initialState?: Partial<ChartState>;
+    /** Called (debounced) when anything worth saving changed. */
+    onStateChange?: (state: ChartState) => void;
+    onSymbolChange?: (symbol: string) => void;
+    onIntervalChange?: (interval: Resolution) => void;
+    /** Shows a theme switch on the toolbar and reports clicks. */
+    onThemeToggle?: () => void;
+    /** The chart exists: attach your own primitives here (range bands, marks...). Return a cleanup. */
+    onReady?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
+    toolbar?: boolean;
+    drawingToolbar?: boolean;
+    className?: string;
+    style?: CSSProperties;
+    height?: number | string;
+}
+
+export interface FinmatesChartHandle {
+    chart: Chart | null;
+    indicators: IndicatorManager | null;
+    drawings: DrawingManager | null;
+    getState(): ChartState | null;
+    screenshot(): Promise<Blob | null>;
+}
+
+const DEFAULT_INTERVALS: Resolution[] = ['1', '5', '15', '60', '240', '1D', '1W'];
+const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
+    { value: 'exchange', label: 'Exchange' },
+    { value: 'local', label: 'My time zone' },
+    { value: 'UTC', label: 'UTC' },
+    { value: 'America/New_York', label: 'New York' },
+    { value: 'Europe/London', label: 'London' },
+    { value: 'Asia/Tokyo', label: 'Tokyo' },
+];
+const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
+
+type Menu = { kind: 'type' | 'interval' | 'settings' | 'tools' | 'color'; anchor: HTMLElement; group?: ToolDef['group'] } | null;
+type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | null;
+
+export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>(function FinmatesChart(props, ref) {
+    const {
+        datafeed,
+        theme = 'dark',
+        themeOverrides,
+        intervals = DEFAULT_INTERVALS,
+        toolbar = true,
+        drawingToolbar = true,
+        volume = true,
+        onStateChange,
+    } = props;
+    injectCss();
+    const t = useMemo<ChartTheme>(() => ({ ...(theme === 'light' ? lightTheme : darkTheme), ...themeOverrides }), [theme, themeOverrides]);
+
+    const rootRef = useRef<HTMLDivElement>(null);
+    const plotRef = useRef<HTMLDivElement>(null);
+    const [chart, setChart] = useState<Chart | null>(null);
+    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager } | null>(null);
+    const init = props.initialState;
+    const [symbol, setSymbol] = useState(init?.symbol ?? props.symbol);
+    const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
+    const [chartType, setChartType] = useState<SeriesType>(init?.chartType ?? props.chartType ?? 'candles');
+    const [scaleMode, setScaleMode] = useState<PriceScaleMode>(init?.scaleMode ?? 'normal');
+    const [tzChoice, setTzChoice] = useState<TimeZoneMode | 'exchange'>(init?.timeZone ?? props.timeZone ?? 'local');
+    const [status, setStatus] = useState<DataStatus | null>(null);
+    const [menu, setMenu] = useState<Menu>(null);
+    const [dialog, setDialog] = useState<Dialog>(null);
+    const [tool, setTool] = useState<string | null>(null);
+    const [groupTool, setGroupTool] = useState<Partial<Record<ToolDef['group'], string>>>({});
+    const [magnet, setMagnet] = useState<MagnetMode>('off');
+    const [selected, setSelected] = useState<Drawing | null>(null);
+    const [, setRev] = useState(0);
+    const bump = useCallback(() => setRev((r) => r + 1), []);
+
+    // Props that change later win over the saved state.
+    useEffect(() => setSymbol(props.symbol), [props.symbol]);
+    useEffect(() => {
+        if (props.interval) setIntervalState(props.interval);
+    }, [props.interval]);
+
+    // ---------- create the chart once ----------
+    useEffect(() => {
+        const el = plotRef.current!;
+        const c = createChart(el, { theme: t });
+        const price = c.mainPane.addSeries(chartType, { priceLineVisible: true });
+        const vol = c.mainPane.addSeries('histogram', { scale: 'overlay', format: 'volume', lastValueVisible: false, legend: false, visible: volume });
+        c.setMainSeries(price);
+        const feed = new DataController(c, price, datafeed);
+        const indicators = new IndicatorManager(c, price);
+        const drawings = new DrawingManager(c);
+        parts.current = { price, volume: vol, feed, indicators, drawings };
+        if (init?.indicators?.length) indicators.load(init.indicators);
+        else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
+        if (init?.drawings?.length) drawings.load(init.drawings);
+        const offs = [
+            feed.onStatus(setStatus),
+            indicators.on('change', bump),
+            drawings.history.subscribe(bump),
+            drawings.on('toolChange', (x) => setTool(x)),
+            drawings.on('select', (d) => setSelected(d ? { ...d } : null)),
+            drawings.on('change', () => {
+                const s = drawings.selected;
+                setSelected(s ? { ...s } : null);
+            }),
+            drawings.on('edit', (d) => {
+                if (d.type === 'text' || d.type === 'callout') {
+                    const text = window.prompt('Text', d.style.text ?? '');
+                    if (text !== null) drawings.update(d.id, { style: { text } });
+                }
+            }),
+        ];
+        setChart(c);
+        const cleanup = props.onReady?.({ chart: c, price, indicators, drawings });
+        return () => {
+            if (typeof cleanup === 'function') cleanup();
+            offs.forEach((o) => o());
+            feed.destroy();
+            indicators.destroy();
+            drawings.destroy();
+            c.destroy();
+            parts.current = null;
+            setChart(null);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [datafeed]);
+
+    // ---------- keep the chart in sync with state ----------
+    useEffect(() => {
+        if (!chart || !parts.current) return;
+        chart.applyOptions({ theme: t });
+        const { price, volume: vol } = parts.current;
+        const paint = () =>
+            vol.setData(
+                price.getData().map((b) =>
+                    'close' in b ? { time: b.time, value: b.volume ?? 0, color: withAlpha(b.close >= b.open ? t.up : t.down, 0.4) } : { time: b.time, value: 0 },
+                ),
+            );
+        paint();
+        return chart.on('seriesData', ({ series }) => {
+            if (series === price) paint();
+        });
+    }, [chart, t]);
+
+    useEffect(() => {
+        parts.current?.volume.applyOptions({ visible: volume });
+    }, [chart, volume]);
+
+    useEffect(() => {
+        parts.current?.price.setType(chartType);
+    }, [chart, chartType]);
+
+    useEffect(() => {
+        if (chart) chart.setPriceScaleMode(scaleMode);
+    }, [chart, scaleMode]);
+
+    const timeZone: TimeZoneMode = tzChoice === 'exchange' ? status?.symbol?.timezone ?? 'UTC' : tzChoice;
+    useEffect(() => {
+        chart?.applyOptions({ timeZone });
+    }, [chart, timeZone]);
+
+    useEffect(() => {
+        if (!chart || !parts.current) return;
+        void parts.current.feed.load(symbol, interval);
+    }, [chart, symbol, interval]);
+
+    useEffect(() => {
+        if (parts.current) parts.current.drawings.magnet = magnet;
+    }, [chart, magnet]);
+
+    // ---------- saving ----------
+    const getState = useCallback((): ChartState | null => {
+        const p = parts.current;
+        if (!p) return null;
+        return { version: 1, symbol, interval, chartType, scaleMode, timeZone: tzChoice, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
+    }, [symbol, interval, chartType, scaleMode, tzChoice]);
+
+    useEffect(() => {
+        if (!onStateChange || !chart || !parts.current) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const fire = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                const s = getState();
+                if (s) onStateChange(s);
+            }, 400);
+        };
+        const offs = [parts.current.indicators.on('change', fire), parts.current.drawings.on('change', fire)];
+        fire();
+        return () => {
+            clearTimeout(timer);
+            offs.forEach((o) => o());
+        };
+    }, [chart, getState, onStateChange]);
+
+    const screenshot = useCallback(
+        () =>
+            new Promise<Blob | null>((resolve) => {
+                if (!chart) return resolve(null);
+                chart.takeScreenshot().toBlob((b) => resolve(b), 'image/png');
+            }),
+        [chart],
+    );
+
+    useImperativeHandle(ref, () => ({
+        chart,
+        indicators: parts.current?.indicators ?? null,
+        drawings: parts.current?.drawings ?? null,
+        getState,
+        screenshot,
+    }));
+
+    // ---------- actions ----------
+    const changeSymbol = (s: string) => {
+        setSymbol(s);
+        props.onSymbolChange?.(s);
+        setDialog(null);
+    };
+    const changeInterval = (r: Resolution) => {
+        setIntervalState(r);
+        props.onIntervalChange?.(r);
+        setMenu(null);
+    };
+    const pickTool = (type: string | null) => {
+        parts.current?.drawings.setTool(type);
+        setMenu(null);
+        chart?.focus();
+    };
+    const download = async () => {
+        const blob = await screenshot();
+        if (!blob) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${symbol}-${resolutionLabel(interval)}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const fullscreen = () => {
+        const el = rootRef.current;
+        if (!el) return;
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void el.requestFullscreen?.();
+    };
+    const openMenu = (kind: NonNullable<Menu>['kind'], e: { currentTarget: HTMLElement }, group?: ToolDef['group']) =>
+        setMenu((m) => (m && m.kind === kind && m.group === group ? null : { kind, anchor: e.currentTarget, group }));
+
+    const dm = parts.current?.drawings;
+    const im = parts.current?.indicators;
+    const quick = intervals.slice(0, 7);
+    const typeDef = CHART_TYPES.find((c) => c.type === chartType)!;
+    const toolsIn = (g: ToolDef['group']) => TOOLS.filter((x) => x.group === g);
+
+    return (
+        <div
+            ref={rootRef}
+            className={`fmc ${props.className ?? ''}`}
+            style={{ ...(themeVars(t) as CSSProperties), height: props.height ?? '100%', ...props.style }}
+        >
+            {toolbar && (
+                <div className="fmc-top" role="toolbar" aria-label="Chart toolbar">
+                    <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'symbol' })} title="Change symbol" disabled={!datafeed.searchSymbols}>
+                        {status?.symbol?.logoUrl && <img src={status.symbol.logoUrl} alt="" width={18} height={18} style={{ borderRadius: 9 }} />}
+                        <span className="fmc-sym">{status?.symbol?.symbol ?? symbol}</span>
+                        {datafeed.searchSymbols && Icons.search}
+                    </button>
+                    <span className="fmc-sep" />
+                    {quick.map((r) => (
+                        <button key={r} type="button" className={`fmc-btn${r === interval ? ' fmc-on' : ''}`} onClick={() => changeInterval(r)}>
+                            {resolutionLabel(r)}
+                        </button>
+                    ))}
+                    {intervals.length > quick.length && (
+                        <IconButton icon="chevron" title="More intervals" onClick={(e) => openMenu('interval', e)} />
+                    )}
+                    <span className="fmc-sep" />
+                    <IconButton icon={chartType} title={`Chart type: ${typeDef.label}`} onClick={(e) => openMenu('type', e)} />
+                    <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'indicators' })}>
+                        {Icons.indicators}
+                        <span className="fmc-hide-sm">Indicators</span>
+                    </button>
+                    <span className="fmc-sep" />
+                    <IconButton icon="undo" title="Undo (Ctrl+Z)" disabled={!dm?.history.canUndo} onClick={() => dm?.undo()} />
+                    <IconButton icon="redo" title="Redo (Ctrl+Y)" disabled={!dm?.history.canRedo} onClick={() => dm?.redo()} />
+                    <span className="fmc-grow" />
+                    {props.onThemeToggle && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} title="Switch theme" onClick={props.onThemeToggle} />}
+                    <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
+                    <IconButton icon="camera" title="Download picture" onClick={() => void download()} />
+                    <IconButton icon="expand" title="Full screen" onClick={fullscreen} />
+                </div>
+            )}
+            <div className="fmc-body">
+                {drawingToolbar && (
+                    <div className="fmc-left" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
+                        <IconButton icon="cursor" title="Cursor" on={!tool} onClick={() => pickTool(null)} />
+                        <div className="fmc-hsep" />
+                        {GROUPS.map((g) => {
+                            const list = toolsIn(g);
+                            const current = list.find((x) => x.type === (groupTool[g] ?? list[0].type))!;
+                            const active = list.some((x) => x.type === tool);
+                            return (
+                                <IconButton
+                                    key={g}
+                                    icon={active ? tool! : current.type}
+                                    title={g}
+                                    on={active}
+                                    onClick={(e) => (list.length === 1 ? pickTool(list[0].type) : openMenu('tools', e, g))}
+                                />
+                            );
+                        })}
+                        <div className="fmc-hsep" />
+                        <IconButton icon="magnet" title={`Magnet: ${magnet === 'off' ? 'off' : magnet}`} on={magnet !== 'off'} onClick={() => setMagnet((m) => (m === 'off' ? 'weak' : m === 'weak' ? 'strong' : 'off'))} />
+                        <IconButton icon="lock" title="Lock all drawings" onClick={() => dm?.setAllLocked(!dm.list.every((d) => d.locked))} />
+                        <IconButton icon="eye" title="Show or hide drawings" onClick={() => dm?.setAllVisible(!dm.list.every((d) => d.visible))} />
+                        <IconButton icon="trash" title="Remove all drawings" disabled={!dm?.list.length} onClick={() => dm?.deleteAll()} />
+                    </div>
+                )}
+                <div className="fmc-plot">
+                    <div ref={plotRef} style={{ position: 'absolute', inset: 0 }} />
+                    {chart && parts.current && (
+                        <Legend
+                            chart={chart}
+                            price={parts.current.price}
+                            indicators={parts.current.indicators}
+                            title={status?.symbol?.name ?? symbol}
+                            interval={resolutionLabel(interval)}
+                            exchange={status?.symbol?.exchange}
+                            onSettings={(uid) => setDialog({ kind: 'indicatorSettings', uid })}
+                        />
+                    )}
+                    {status?.loading && !parts.current?.price.getData().length && <div className="fmc-status">Loading…</div>}
+                    {status?.error && <div className="fmc-status">{status.error}</div>}
+                    {selected && dm && (
+                        <div className="fmc-float" style={{ left: '50%', top: 8, transform: 'translateX(-50%)' }} role="toolbar" aria-label="Drawing">
+                            <button type="button" className="fmc-btn" title="Color" onClick={(e) => openMenu('color', e)}>
+                                <span className="fmc-swatch" style={{ background: selected.style.color }} />
+                            </button>
+                            <select
+                                className="fmc-input"
+                                style={{ width: 64, height: 30 }}
+                                aria-label="Line width"
+                                value={selected.style.lineWidth}
+                                onChange={(e) => dm.update(selected.id, { style: { lineWidth: Number(e.target.value) } })}
+                            >
+                                {[1, 2, 3, 4].map((w) => (
+                                    <option key={w} value={w}>
+                                        {w}px
+                                    </option>
+                                ))}
+                            </select>
+                            <select
+                                className="fmc-input"
+                                style={{ width: 84, height: 30 }}
+                                aria-label="Line style"
+                                value={selected.style.lineStyle}
+                                onChange={(e) => dm.update(selected.id, { style: { lineStyle: e.target.value as Drawing['style']['lineStyle'] } })}
+                            >
+                                <option value="solid">Solid</option>
+                                <option value="dashed">Dashed</option>
+                                <option value="dotted">Dotted</option>
+                            </select>
+                            {(selected.type === 'text' || selected.type === 'callout') && (
+                                <IconButton
+                                    icon="text"
+                                    title="Edit text"
+                                    onClick={() => {
+                                        const text = window.prompt('Text', selected.style.text ?? '');
+                                        if (text !== null) dm.update(selected.id, { style: { text } });
+                                    }}
+                                />
+                            )}
+                            <IconButton icon={selected.locked ? 'lock' : 'unlock'} title={selected.locked ? 'Unlock' : 'Lock'} onClick={() => dm.update(selected.id, { locked: !selected.locked })} />
+                            <IconButton icon="copy" title="Clone" onClick={() => dm.clone(selected.id)} />
+                            <IconButton icon="trash" title="Delete" onClick={() => dm.remove(selected.id)} />
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {menu && rootRef.current && (
+                <Popover anchor={menu.anchor} root={rootRef.current} side={menu.kind === 'tools' ? 'right' : 'bottom'} onClose={() => setMenu(null)}>
+                    {menu.kind === 'type' &&
+                        CHART_TYPES.map((c) => (
+                            <MenuItem
+                                key={c.type}
+                                icon={Icons[c.type]}
+                                label={c.label}
+                                on={c.type === chartType}
+                                onClick={() => {
+                                    setChartType(c.type);
+                                    setMenu(null);
+                                }}
+                            />
+                        ))}
+                    {menu.kind === 'interval' && intervals.map((r) => <MenuItem key={r} label={resolutionLabel(r)} on={r === interval} onClick={() => changeInterval(r)} />)}
+                    {menu.kind === 'tools' &&
+                        menu.group &&
+                        toolsIn(menu.group).map((x) => (
+                            <MenuItem
+                                key={x.type}
+                                icon={Icons[x.type]}
+                                label={x.name}
+                                on={x.type === tool}
+                                onClick={() => {
+                                    setGroupTool((g) => ({ ...g, [menu.group!]: x.type }));
+                                    pickTool(x.type);
+                                }}
+                            />
+                        ))}
+                    {menu.kind === 'color' && selected && dm && (
+                        <ColorPicker
+                            value={selected.style.color}
+                            onChange={(color) => {
+                                dm.update(selected.id, { style: { color } });
+                                setMenu(null);
+                            }}
+                        />
+                    )}
+                    {menu.kind === 'settings' && (
+                        <>
+                            <div className="fmc-group">Price scale</div>
+                            {(['normal', 'log', 'percent'] as PriceScaleMode[]).map((m) => (
+                                <MenuItem key={m} label={m === 'normal' ? 'Regular' : m === 'log' ? 'Logarithmic' : 'Percent'} on={scaleMode === m} onClick={() => setScaleMode(m)} />
+                            ))}
+                            <div className="fmc-group">Time zone</div>
+                            {TIME_ZONES.filter((z) => z.value !== 'exchange' || status?.symbol?.timezone).map((z) => (
+                                <MenuItem
+                                    key={z.value}
+                                    label={z.label}
+                                    hint={z.value === 'exchange' ? status?.symbol?.timezone : undefined}
+                                    on={tzChoice === z.value}
+                                    onClick={() => setTzChoice(z.value)}
+                                />
+                            ))}
+                            <div className="fmc-group">Chart</div>
+                            <MenuItem
+                                label="Grid lines"
+                                on={chart?.options.grid}
+                                onClick={() => {
+                                    chart?.applyOptions({ grid: !chart.options.grid });
+                                    bump();
+                                }}
+                            />
+                            <MenuItem
+                                label="Crosshair snaps to price"
+                                on={chart?.options.crosshair === 'magnet'}
+                                onClick={() => {
+                                    chart?.applyOptions({ crosshair: chart.options.crosshair === 'magnet' ? 'free' : 'magnet' });
+                                    bump();
+                                }}
+                            />
+                            <MenuItem
+                                label="Keep drawing tool after use"
+                                on={dm?.stayInDrawingMode}
+                                onClick={() => {
+                                    if (dm) dm.stayInDrawingMode = !dm.stayInDrawingMode;
+                                    bump();
+                                }}
+                            />
+                        </>
+                    )}
+                </Popover>
+            )}
+
+            {dialog?.kind === 'indicators' && im && (
+                <IndicatorPicker
+                    onPick={(id) => {
+                        im.add(id);
+                        setDialog(null);
+                    }}
+                    onClose={() => setDialog(null)}
+                />
+            )}
+            {dialog?.kind === 'indicatorSettings' && im && im.get(dialog.uid) && (
+                <IndicatorSettings
+                    instance={im.get(dialog.uid) as IndicatorInstance}
+                    onApply={(inputs, styles) => {
+                        im.update(dialog.uid, { inputs, styles });
+                        setDialog(null);
+                    }}
+                    onClose={() => setDialog(null)}
+                />
+            )}
+            {dialog?.kind === 'symbol' && <SymbolSearch datafeed={datafeed} onPick={changeSymbol} onClose={() => setDialog(null)} />}
+        </div>
+    );
+});
