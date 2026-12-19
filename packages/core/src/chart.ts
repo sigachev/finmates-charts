@@ -570,7 +570,7 @@ export class Chart extends Emitter<ChartEvents> {
         try {
             p.draw(v);
         } catch (e) {
-            console.error('fm-charts: a primitive failed to draw', e);
+            console.error('finmates-charts: a primitive failed to draw', e);
         }
     }
 
@@ -675,7 +675,7 @@ export class Chart extends Emitter<ChartEvents> {
                 try {
                     p.drawOverlay?.(v);
                 } catch (e) {
-                    console.error('fm-charts: a primitive overlay failed', e);
+                    console.error('finmates-charts: a primitive overlay failed', e);
                 }
             }
             ctx.restore();

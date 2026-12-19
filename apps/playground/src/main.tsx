@@ -5,7 +5,7 @@ import { FinmatesChart, Sparkline, type ChartState } from '@finmates/charts-reac
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
 
-const SAVED = 'fm-charts-playground';
+const SAVED = 'finmates-charts-playground';
 
 function loadSaved(): Partial<ChartState> | undefined {
     try {

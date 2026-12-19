@@ -92,7 +92,7 @@ export function injectCss(): void {
     if (injected || typeof document === 'undefined') return;
     injected = true;
     const el = document.createElement('style');
-    el.setAttribute('data-fm-charts', '');
+    el.setAttribute('data-finmates-charts', '');
     el.textContent = CSS;
     document.head.appendChild(el);
 }

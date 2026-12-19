@@ -250,7 +250,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         try {
             result = inst.def.compute(bars, inst.inputs, { interval: this.chart.timeScale.intervalSeconds, timeZone: this.chart.options.timeZone });
         } catch (e) {
-            console.error(`fm-charts: ${inst.def.id} failed`, e);
+            console.error(`finmates-charts: ${inst.def.id} failed`, e);
             result = {};
         }
         inst.result = result;

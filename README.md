@@ -217,8 +217,8 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 ## Run the demo
 
 ```bash
-git clone https://github.com/sigachev/fm-charts.git
-cd fm-charts
+git clone https://github.com/sigachev/finmates-charts.git
+cd finmates-charts
 npm install
 npm run dev        # http://127.0.0.1:5173, add ?demo=lp for the liquidity pool view
 npm test           # engine, indicators, drawings, DeFi math
@@ -237,7 +237,7 @@ Current Chrome, Edge, Firefox and Safari, on desktop and mobile. Uses Canvas 2D,
 - Price alerts drawn on the chart
 - Replay mode for practicing on past data
 
-Have an idea? [Open an issue](https://github.com/sigachev/fm-charts/issues).
+Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues).
 
 ## Contributing
 

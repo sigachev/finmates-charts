@@ -1,5 +1,5 @@
 {
-  "name": "fm-charts",
+  "name": "finmates-charts",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -27,7 +27,7 @@
   "description": "Financial charts for the web: candles, indicators, drawing tools and DeFi liquidity views.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sigachev/fm-charts.git"
+    "url": "https://github.com/sigachev/finmates-charts.git"
   },
   "keywords": [
     "chart",
