@@ -71,6 +71,8 @@ export interface FinmatesChartProps {
     onIntervalChange?: (interval: Resolution) => void;
     /** Shows a theme switch on the toolbar and reports clicks. */
     onThemeToggle?: () => void;
+    /** The chart exists: attach your own primitives here (range bands, marks...). Return a cleanup. */
+    onReady?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
     toolbar?: boolean;
     drawingToolbar?: boolean;
     className?: string;
@@ -172,7 +174,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             }),
         ];
         setChart(c);
+        const cleanup = props.onReady?.({ chart: c, price, indicators, drawings });
         return () => {
+            if (typeof cleanup === 'function') cleanup();
             offs.forEach((o) => o());
             feed.destroy();
             indicators.destroy();

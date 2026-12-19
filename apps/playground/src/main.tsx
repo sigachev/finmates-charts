@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
 import { FinmatesChart, Sparkline, type ChartState } from '@finmates/charts-react';
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
+import { LpDemo } from './LpDemo';
 
 const SAVED = 'fm-charts-playground';
 
@@ -32,6 +33,12 @@ function App() {
             }),
         [],
     );
+    if (params.get('demo') === 'lp')
+        return (
+            <div style={{ height: '100%', padding: 8, background: bg, color: text, font: '13px -apple-system, Segoe UI, Roboto, sans-serif' }}>
+                <LpDemo theme={theme} />
+            </div>
+        );
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: bg, color: text, font: '13px -apple-system, Segoe UI, Roboto, sans-serif' }}>
             <div style={{ flex: 1, minHeight: 420, padding: 8 }}>

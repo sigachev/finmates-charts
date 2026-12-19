@@ -19,6 +19,7 @@
       "@finmates/charts-core": ["packages/core/src/index.ts"],
       "@finmates/charts-indicators": ["packages/indicators/src/index.ts"],
       "@finmates/charts-drawings": ["packages/drawings/src/index.ts"],
+      "@finmates/charts-crypto": ["packages/crypto/src/index.ts"],
       "@finmates/charts-react": ["packages/react/src/index.ts"]
     }
   }

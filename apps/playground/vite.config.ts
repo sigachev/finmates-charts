@@ -12,6 +12,7 @@ export default defineConfig({
             '@finmates/charts-core': pkg('core'),
             '@finmates/charts-indicators': pkg('indicators'),
             '@finmates/charts-drawings': pkg('drawings'),
+            '@finmates/charts-crypto': pkg('crypto'),
             '@finmates/charts-react': pkg('react'),
         },
     },

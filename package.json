@@ -3,7 +3,7 @@
   "private": true,
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "build": "npm run build -w @finmates/charts-core -w @finmates/charts-indicators -w @finmates/charts-drawings -w @finmates/charts-react",
+    "build": "npm run build -w @finmates/charts-core -w @finmates/charts-indicators -w @finmates/charts-drawings -w @finmates/charts-crypto -w @finmates/charts-react",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "npm run dev -w playground"
