@@ -1,4 +1,4 @@
-import type { Bar, Datafeed, SymbolInfo, Time } from '@finmates/charts-core';
+import type { Bar, Datafeed, SymbolDetails, Time } from '@finmates/charts-core';
 import { aggregateBars } from '@finmates/charts-core';
 
 /** Deterministic random-walk prices so screenshots are stable. */
@@ -48,22 +48,22 @@ export function demoMinuteBars(symbol: string): Bar[] {
 }
 
 export const demoDatafeed: Datafeed = {
-    async resolveSymbol(symbol: string): Promise<SymbolInfo> {
+    async lookupSymbol(symbol: string): Promise<SymbolDetails> {
         const s = symbol.toUpperCase();
         if (!SYMBOLS[s]) throw new Error(`Unknown symbol ${symbol}`);
-        return { symbol: s, name: SYMBOLS[s].name, resolutions: ['1', '60', '1D'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined };
+        return { symbol: s, name: SYMBOLS[s].name, resolutions: ['1m', '1h', '1d'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined };
     },
-    async getBars(symbol, resolution, to: Time, countBack) {
+    async loadBars(symbol, resolution, to: Time, limit) {
         await new Promise((r) => setTimeout(r, 120));
         const minutes = demoMinuteBars(symbol);
-        const all = resolution === '1' ? minutes : aggregateBars(minutes, resolution);
+        const all = resolution === '1m' ? minutes : aggregateBars(minutes, resolution);
         const upto = all.filter((b) => b.time < to);
-        return { bars: upto.slice(-countBack), noMore: upto.length <= countBack };
+        return { bars: upto.slice(-limit), noMore: upto.length <= limit };
     },
-    subscribeBars(symbol, resolution, onBar) {
+    watchBars(symbol, resolution, onBar) {
         const rand = rng(Date.now());
         const minutes = demoMinuteBars(symbol);
-        let last = { ...(resolution === '1' ? minutes : aggregateBars(minutes, resolution)).slice(-1)[0] };
+        let last = { ...(resolution === '1m' ? minutes : aggregateBars(minutes, resolution)).slice(-1)[0] };
         const id = setInterval(() => {
             const c = last.close * (1 + (rand() - 0.5) * 0.0015);
             last = { ...last, close: c, high: Math.max(last.high, c), low: Math.min(last.low, c), volume: (last.volume ?? 0) + Math.round(rand() * 20) };
@@ -71,7 +71,7 @@ export const demoDatafeed: Datafeed = {
         }, 1000);
         return () => clearInterval(id);
     },
-    async getMarks(symbol, from, to) {
+    async loadMarks(symbol, from, to) {
         // A few made-up trades and news items so the marks layer has something to show.
         const bars = demoMinuteBars(symbol).filter((b) => b.time >= from && b.time <= to);
         if (bars.length < 3000) return [];
@@ -83,9 +83,9 @@ export const demoDatafeed: Datafeed = {
             { time: at(0.92).time, kind: 'alert', text: 'Price alert triggered' },
         ];
     },
-    async searchSymbols(query: string) {
+    async findSymbols(query: string) {
         return Object.entries(SYMBOLS)
             .filter(([s, v]) => s.includes(query.toUpperCase()) || v.name.toLowerCase().includes(query.toLowerCase()))
-            .map(([s, v]) => ({ symbol: s, name: v.name, resolutions: ['1', '60', '1D'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined }));
+            .map(([s, v]) => ({ symbol: s, name: v.name, resolutions: ['1m', '1h', '1d'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined }));
     },
 };

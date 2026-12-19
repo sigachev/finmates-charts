@@ -1,4 +1,4 @@
-import { niceStep } from './priceScale';
+import { niceStep } from './priceAxis';
 import type { Bar, Time } from './types';
 
 /**

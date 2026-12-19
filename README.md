@@ -3,7 +3,7 @@
 # Finmates Charts
 
 **Fast, good-looking financial charts for the web: candles, 33 indicators, drawing tools, and DeFi liquidity views.**<br>
-Written from scratch in TypeScript. No dependencies. About 65 KB gzipped for everything.
+Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for everything.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-2688eb.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6.svg)](https://www.typescriptlang.org/)
@@ -19,12 +19,12 @@ Written from scratch in TypeScript. No dependencies. About 65 KB gzipped for eve
 
 ## Why Finmates Charts
 
-- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators, 20 drawing tools, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
+- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators, 21 drawing tools, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
 - **Crypto, stocks and anything with a price.** Exchange time zones for stocks (session VWAP resets on the exchange's day), 24/7 markets for crypto, and any custom series (funding rates, TVL, yields) in its own pane.
 - **Made for DeFi.** Liquidity-pool range bands you can drag, liquidity by price, LP event markers, an expected-move cone and option strikes. See [Crypto and DeFi](#crypto-and-defi).
 - **Light and dark.** Every color comes from one theme object, so the chart blends into your site.
-- **Fast.** Canvas rendering with a separate layer for the crosshair, so moving the mouse never redraws the candles. Only the bars on screen are drawn.
-- **Small and dependency-free.** Engine about 23 KB gzipped. Use only the parts you need.
+- **Fast.** Canvas rendering with a separate layer for the crosshair, so moving the mouse never redraws the candles. Only the bars on screen are drawn, and live ticks recompute only the newest bars. With 100,000 bars and five indicators a tick takes under 10 ms (`npm run e2e` checks it).
+- **Small and dependency-free.** Engine about 25 KB gzipped. Use only the parts you need.
 - **Saves and restores.** One JSON object holds the symbol, interval, indicators and drawings, ready to store per user.
 
 ## Gallery
@@ -54,7 +54,7 @@ Written from scratch in TypeScript. No dependencies. About 65 KB gzipped for eve
 |---|---|
 | `@finmates/charts-core` | The engine: panes, price and time scales, 19 chart types, crosshair, zoom and scroll, data loading, alert and order lines, datafeed marks, bar replay, sparklines. Works without React. |
 | `@finmates/charts-indicators` | 33 indicators and a manager that keeps them up to date as new bars arrive. |
-| `@finmates/charts-drawings` | 20 drawing tools with select, move, edit, magnet, undo and redo. |
+| `@finmates/charts-drawings` | 21 drawing tools with select, move, edit, magnet, settings, undo and redo. |
 | `@finmates/charts-crypto` | DeFi views: LP range band, liquidity and volume profiles, event markers, expected-move cone, option strikes, pool tick math. |
 | `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<Sparkline>` and saved layouts. |
 
@@ -76,7 +76,7 @@ export function TokenChart() {
             <FinmatesChart
                 datafeed={myDatafeed}
                 symbol="BTC"
-                interval="60"
+                interval="1h"
                 theme="dark"
                 defaultIndicators={[{ type: 'ema', inputs: { length: 21 } }, { type: 'rsi' }]}
                 onStateChange={(state) => localStorage.setItem('chart', JSON.stringify(state))}
@@ -94,29 +94,31 @@ Charts get bars from a **datafeed**: an object with a few async methods. Paging 
 import type { Datafeed } from '@finmates/charts-core';
 
 export const myDatafeed: Datafeed = {
-    async resolveSymbol(symbol) {
-        return { symbol, name: 'Bitcoin', type: 'crypto', resolutions: ['1', '60', '1D'], precision: 2 };
+    async lookupSymbol(symbol) {
+        return { symbol, name: 'Bitcoin', type: 'crypto', resolutions: ['1m', '1h', '1d'], precision: 2 };
     },
-    async getBars(symbol, resolution, to, countBack) {
-        const rows = await fetch(`/api/candles/${symbol}?interval=${resolution}&to=${to}&limit=${countBack}`).then((r) => r.json());
+    async loadBars(symbol, resolution, to, limit) {
+        const rows = await fetch(`/api/candles/${symbol}?interval=${resolution}&to=${to}&limit=${limit}`).then((r) => r.json());
         // time in seconds, oldest first
-        return { bars: rows, noMore: rows.length < countBack };
+        return { bars: rows, noMore: rows.length < limit };
     },
-    subscribeBars(symbol, resolution, onBar) {
+    watchBars(symbol, resolution, onBar) {
         const ws = new WebSocket(`wss://example.com/stream/${symbol}`);
         ws.onmessage = (e) => onBar(JSON.parse(e.data));
         return () => ws.close();
     },
-    async searchSymbols(query) {
+    async findSymbols(query) {
         return fetch(`/api/search?q=${query}`).then((r) => r.json());
     },
 };
 ```
 
+Resolutions are written as a number and a unit: `1m`, `5m`, `1h`, `4h`, `1d`, `1w`, `1mo`. List the ones your server has in `resolutions`; the others are built from them.
+
 For stocks, give the symbol its exchange time zone and pick `timeZone="exchange"`, so the time axis and session VWAP follow the exchange's day:
 
 ```ts
-return { symbol: 'AAPL', name: 'Apple', type: 'stock', exchange: 'NASDAQ', timezone: 'America/New_York', session: '0930-1600', resolutions: ['1', '5', '1D'] };
+return { symbol: 'AAPL', name: 'Apple', type: 'stock', exchange: 'NASDAQ', timezone: 'America/New_York', session: '0930-1600', resolutions: ['1m', '5m', '1d'] };
 ```
 
 ### Match your site's look
@@ -146,15 +148,15 @@ Types: `line`, `area`, `bars` and `candles`. Each one is a single canvas with no
 ### Without React
 
 ```ts
-import { createChart, DataController } from '@finmates/charts-core';
+import { mountChart, DataController } from '@finmates/charts-core';
 import { IndicatorManager } from '@finmates/charts-indicators';
 import { DrawingManager } from '@finmates/charts-drawings';
 
-const chart = createChart(document.getElementById('chart')!, { timeZone: 'UTC' });
-const price = chart.mainPane.addSeries('candles');
+const chart = mountChart(document.getElementById('chart')!, { timeZone: 'UTC' });
+const price = chart.mainPane.newSeries('candles');
 chart.setMainSeries(price);
 
-new DataController(chart, price, myDatafeed).load('ETH', '60');
+new DataController(chart, price, myDatafeed).load('ETH', '1h');
 
 const indicators = new IndicatorManager(chart, price);
 indicators.add('bb');
@@ -184,7 +186,7 @@ drawings.setTool('fibRetracement'); // the next clicks place it
 
 Indicator values are checked in tests against pandas reference results and a published RSI worked example.
 
-**Drawing tools (20):** trend line, ray, extended line, arrow, horizontal line and ray, vertical line, parallel channel, rectangle, ellipse, brush, text, callout, Fibonacci retracement, price range, date range, date and price range, and long and short positions with risk/reward.
+**Drawing tools (21):** trend line, ray, extended line, arrow, horizontal line and ray, vertical line, parallel channel, rectangle, ellipse, brush, text, callout, Fibonacci retracement and extension, price range, date range, date and price range, and long and short positions with risk/reward. Each has settings for colour, line, fill, extending and Fibonacci levels, and drawings are kept per symbol.
 
 Drawings are stored as time and price, so they stay in place when you zoom, scroll or change the interval. They support a magnet to the candle's open, high, low or close (hold Ctrl to toggle it), locking, hiding, cloning, Delete to remove, and undo and redo with Ctrl+Z and Ctrl+Y.
 
@@ -224,7 +226,7 @@ Layouts: 1, 2 side by side, 2 stacked, 3 (one large) and 4. Symbol, interval, cr
 
 - **Bar replay:** pick a bar and the chart hides everything after it, then plays the bars back one by one (0.5 to 10 bars a second) or step by step. Indicators update as bars appear. Live data keeps arriving in the background and is shown again on "Back to live".
 - **Saved layouts:** pass a `layoutStore` to get a layouts menu (save, load, overwrite, delete). `localLayoutStore()` keeps them in the browser; implement the four-method `LayoutStore` interface to keep them on your server per user.
-- **Marks:** if the datafeed has `getMarks`, its trades, news and alerts appear on the bars with hover text.
+- **Marks:** if the datafeed has `loadMarks`, its trades, news and alerts appear on the bars with hover text.
 - **Go to date:** jumps to any date and loads older history on the way.
 - **Right-click menus:** on the chart (add alert, horizontal line, copy price, reset view), on drawings (clone, lock, hide, bring to front, delete) and on indicator panes (settings, hide, remove).
 
@@ -269,8 +271,10 @@ git clone https://github.com/sigachev/finmates-charts.git
 cd finmates-charts
 npm install
 npm run dev        # http://127.0.0.1:5173 · ?demo=lp liquidity pool · ?demo=multi four charts · ?theme=light
-npm test           # engine, chart types, indicators, drawings, DeFi math
+npm test           # engine, chart types, indicators (checked against pandas), drawings, DeFi math
+npm run e2e        # browser tests of the demo, light and dark, desktop and phone width, 100k-bar speed
 npm run build
+npm run check:ts49 # the published types work from a TypeScript 4.9 project
 ```
 
 ## Browser support
@@ -280,8 +284,7 @@ Current Chrome, Edge, Firefox and Safari, on desktop and mobile. Uses Canvas 2D,
 ## Roadmap
 
 - Publish to npm
-- More drawing tools (pitchfork, Gann, Elliott waves, regression channel, Fibonacci extension)
-- A style panel for drawings (fills, fonts, Fibonacci levels)
+- More drawing tools (pitchfork, Gann, Elliott waves, regression channel)
 - Indicators in a Web Worker for very long histories
 
 Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues).

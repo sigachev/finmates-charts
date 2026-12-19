@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Datafeed, SymbolInfo } from '@finmates/charts-core';
+import type { Datafeed, SymbolDetails } from '@finmates/charts-core';
 import { INDICATORS, type IndicatorInstance, type InputValue, type PlotStyle } from '@finmates/charts-indicators';
 import { Modal } from './ui';
 
@@ -147,13 +147,13 @@ export function IndicatorSettings({
 
 export function SymbolSearch({ datafeed, onPick, onClose, title = 'Symbol search' }: { datafeed: Datafeed; onPick: (symbol: string) => void; onClose: () => void; title?: string }) {
     const [q, setQ] = useState('');
-    const [results, setResults] = useState<SymbolInfo[]>([]);
+    const [results, setResults] = useState<SymbolDetails[]>([]);
     const [focus, setFocus] = useState(0);
     useEffect(() => {
-        if (!datafeed.searchSymbols) return;
+        if (!datafeed.findSymbols) return;
         let alive = true;
         const t = setTimeout(() => {
-            datafeed.searchSymbols!(q.trim()).then(
+            datafeed.findSymbols!(q.trim()).then(
                 (r) => alive && (setResults(r.slice(0, 50)), setFocus(0)),
                 () => alive && setResults([]),
             );

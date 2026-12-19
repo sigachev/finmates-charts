@@ -1,4 +1,4 @@
-import { withAlpha, type Bar, type Chart, type Pane, type PanePrimitive, type PaneView } from '@finmates/charts-core';
+import { withAlpha, type Bar, type Chart, type Pane, type PaneLayer, type PaneView } from '@finmates/charts-core';
 
 /** One price bucket: liquidity at a tick range, or volume traded at a price. */
 export interface ProfileBucket {
@@ -28,27 +28,27 @@ export interface PriceProfileOptions {
  * or volume by price for any market (stocks too).
  */
 export class PriceProfile {
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
     private o: PriceProfileOptions;
 
     constructor(private readonly chart: Chart, private buckets: ProfileBucket[], options: Partial<PriceProfileOptions> = {}, private readonly pane: Pane = chart.mainPane) {
         this.o = { widthRatio: 0.25, side: 'right', color: '#2688eb', colorB: '#ff9800', highlightCurrent: true, valueArea: false, opacity: 0.35, ...options };
-        this.prim = { zOrder: 'bottom', draw: (v) => this.draw(v) };
-        pane.attachPrimitive(this.prim);
+        this.prim = { depth: 'under', draw: (v) => this.draw(v) };
+        pane.addLayer(this.prim);
     }
 
-    setData(buckets: ProfileBucket[]): void {
+    setBuckets(buckets: ProfileBucket[]): void {
         this.buckets = buckets;
         this.chart.invalidate();
     }
 
-    update(options: Partial<PriceProfileOptions>): void {
+    configure(options: Partial<PriceProfileOptions>): void {
         Object.assign(this.o, options);
         this.chart.invalidate();
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.chart.invalidate();
     }
 

@@ -3,7 +3,7 @@ import { aggregateBars, baseResolutionFor, bucketStart, resolutionSeconds, type 
 import type { Series } from './series';
 import type { Bar, Time } from './types';
 
-export interface SymbolInfo {
+export interface SymbolDetails {
     symbol: string;
     name: string;
     description?: string;
@@ -22,7 +22,7 @@ export interface SymbolInfo {
     currency?: string;
 }
 
-export interface Mark {
+export interface BarMark {
     time: Time;
     /** Price to anchor at; omitted = above the bar. */
     price?: number;
@@ -34,20 +34,20 @@ export interface Mark {
 
 /** The only way data gets into a chart. */
 export interface Datafeed {
-    resolveSymbol(symbol: string): Promise<SymbolInfo>;
-    /** Bars with time < to (seconds), newest last, at most countBack of them. noMore = no older data exists. */
-    getBars(symbol: string, resolution: Resolution, to: Time, countBack: number): Promise<{ bars: Bar[]; noMore: boolean }>;
+    lookupSymbol(symbol: string): Promise<SymbolDetails>;
+    /** Bars with time < to (seconds), newest last, at most limit of them. noMore = no older data exists. */
+    loadBars(symbol: string, resolution: Resolution, to: Time, limit: number): Promise<{ bars: Bar[]; noMore: boolean }>;
     /** Live bars (the newest bar updated or a new one). Return an unsubscribe function. */
-    subscribeBars?(symbol: string, resolution: Resolution, onBar: (bar: Bar) => void): () => void;
-    searchSymbols?(query: string): Promise<SymbolInfo[]>;
-    getMarks?(symbol: string, from: Time, to: Time): Promise<Mark[]>;
+    watchBars?(symbol: string, resolution: Resolution, onBar: (bar: Bar) => void): () => void;
+    findSymbols?(query: string): Promise<SymbolDetails[]>;
+    loadMarks?(symbol: string, from: Time, to: Time): Promise<BarMark[]>;
 }
 
 export interface DataStatus {
     loading: boolean;
     error: string | null;
     noMore: boolean;
-    symbol: SymbolInfo | null;
+    symbol: SymbolDetails | null;
     resolution: Resolution;
 }
 
@@ -73,7 +73,7 @@ export class DataController {
         /** false for compared symbols: they don't set the chart's interval or scroll it. */
         private readonly drivesChart = true,
     ) {
-        this.status = { loading: false, error: null, noMore: false, symbol: null, resolution: '1D' };
+        this.status = { loading: false, error: null, noMore: false, symbol: null, resolution: '1d' };
         this.offHistory = chart.on('needHistory', () => void this.loadMore());
     }
 
@@ -87,7 +87,7 @@ export class DataController {
         if (!on && this.baseBars.length) {
             const r = this.status.resolution;
             const base = this.status.symbol ? baseResolutionFor(r, this.status.symbol.resolutions) : r;
-            this.series.setData(this.build(base ?? r, r));
+            this.series.setPoints(this.build(base ?? r, r));
         }
     }
 
@@ -113,23 +113,23 @@ export class DataController {
         this.baseBars = [];
         this.setStatus({ loading: true, error: null, noMore: false, resolution });
         try {
-            const info = await this.datafeed.resolveSymbol(symbol);
+            const info = await this.datafeed.lookupSymbol(symbol);
             if (gen !== this.generation) return;
             const base = baseResolutionFor(resolution, info.resolutions);
             if (!base) throw new Error(`${resolution} isn't available for ${info.symbol}`);
             this.setStatus({ symbol: info });
             const ratio = Math.max(1, Math.round(resolutionSeconds(resolution) / resolutionSeconds(base)));
             const now = Math.floor(Date.now() / 1000) + resolutionSeconds(base);
-            const { bars, noMore } = await this.datafeed.getBars(info.symbol, base, now, this.pageSize * ratio);
+            const { bars, noMore } = await this.datafeed.loadBars(info.symbol, base, now, this.pageSize * ratio);
             if (gen !== this.generation) return;
             this.baseBars = bars;
-            if (this.drivesChart) this.chart.applyOptions({ interval: resolutionSeconds(resolution) });
-            if (info.precision !== undefined) this.series.applyOptions({ precision: info.precision });
-            this.series.setData(this.build(base, resolution, noMore));
-            if (this.drivesChart) this.chart.timeScale.scrollToRealtime();
+            if (this.drivesChart) this.chart.configure({ interval: resolutionSeconds(resolution) });
+            if (info.precision !== undefined) this.series.configure({ precision: info.precision });
+            this.series.setPoints(this.build(base, resolution, noMore));
+            if (this.drivesChart) this.chart.timeAxis.showLatest();
             this.setStatus({ loading: false, noMore });
-            if (this.datafeed.subscribeBars) {
-                this.unsub = this.datafeed.subscribeBars(info.symbol, base, (bar) => {
+            if (this.datafeed.watchBars) {
+                this.unsub = this.datafeed.watchBars(info.symbol, base, (bar) => {
                     if (gen !== this.generation) return;
                     this.onLiveBar(bar, base, resolution);
                 });
@@ -150,12 +150,12 @@ export class DataController {
         this.loadingMore = true;
         try {
             const first = this.baseBars[0].time;
-            const { bars, noMore } = await this.datafeed.getBars(s.symbol.symbol, base, first, this.pageSize * ratio);
+            const { bars, noMore } = await this.datafeed.loadBars(s.symbol.symbol, base, first, this.pageSize * ratio);
             if (gen !== this.generation) return;
             const older = bars.filter((b) => b.time < first);
             this.baseBars = [...older, ...this.baseBars];
             if (older.length) {
-                this.series.setData(this.build(base, s.resolution, noMore || older.length === 0));
+                this.series.setPoints(this.build(base, s.resolution, noMore || older.length === 0));
             }
             this.setStatus({ noMore: noMore || older.length === 0 });
         } catch (e) {
@@ -179,7 +179,7 @@ export class DataController {
         else this.baseBars.push(bar);
         if (this.frozen) return;
         if (base === resolution) {
-            this.series.update(bar);
+            this.series.pushPoint(bar);
             return;
         }
         // Rebuild only the bucket the live bar belongs to.
@@ -188,7 +188,7 @@ export class DataController {
         while (i > 0 && this.baseBars[i - 1].time >= start) i--;
         const merged = aggregateBars(this.baseBars.slice(i), resolution);
         const out = merged[merged.length - 1];
-        if (out) this.series.update(out);
+        if (out) this.series.pushPoint(out);
     }
 
     private setStatus(patch: Partial<DataStatus>): void {

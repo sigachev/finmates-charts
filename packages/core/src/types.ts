@@ -17,7 +17,7 @@ export interface ValuePoint {
     color?: string;
 }
 
-export type SeriesType =
+export type SeriesKind =
     | 'candles'
     | 'hollowCandles'
     | 'heikinAshi'
@@ -40,16 +40,16 @@ export type SeriesType =
     | 'range';
 
 /** Types drawn from open/high/low/close (the rest draw one value per bar). */
-export const OHLC_TYPES: readonly SeriesType[] = [
+export const OHLC_TYPES: readonly SeriesKind[] = [
     'candles', 'hollowCandles', 'heikinAshi', 'bars', 'volumeCandles', 'hlcArea', 'highLow', 'columns',
     'renko', 'lineBreak', 'kagi', 'pointFigure', 'range',
 ];
 
 /** Types that build their own bars from price moves, so the time axis follows those bars. */
-export const PRICE_ACTION_TYPES: readonly SeriesType[] = ['renko', 'lineBreak', 'kagi', 'pointFigure', 'range'];
+export const PRICE_ACTION_TYPES: readonly SeriesKind[] = ['renko', 'lineBreak', 'kagi', 'pointFigure', 'range'];
 
 /** 'indexed' = the first visible value is 100 (comparing symbols). */
-export type PriceScaleMode = 'normal' | 'log' | 'percent' | 'indexed';
+export type PriceAxisMode = 'normal' | 'log' | 'percent' | 'indexed';
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
 

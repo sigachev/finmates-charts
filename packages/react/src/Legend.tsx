@@ -30,7 +30,7 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                 });
         };
         const offs = [
-            chart.on('crosshairMove', (c) => setIndex(c.index)),
+            chart.on('hover', (c) => setIndex(c.index)),
             chart.on('layoutChange', redraw),
             chart.on('seriesData', redraw),
             indicators.on('change', redraw),
@@ -45,7 +45,7 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
     const i = index === null || index > last ? last : Math.max(0, index);
     const bar = price.at(i);
     const prev = price.at(i - 1);
-    const ps = chart.mainPane.priceScale;
+    const ps = chart.mainPane.priceAxis;
     // The legend always shows prices, also when the axis shows percent or an index.
     const fmt = (v: number) => (!isFinite(v) ? '—' : ps.mode === 'percent' || ps.mode === 'indexed' ? formatPrice(v, price.options.precision) : ps.format(v));
     const close = bar ? ('close' in bar ? bar.close : bar.value) : NaN;
@@ -116,7 +116,7 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                                 const p = c.series.at(i);
                                 const v = p ? ('close' in p ? p.close : p.value) : NaN;
                                 const first = (() => {
-                                    const { from } = chart.timeScale.visibleRange();
+                                    const { from } = chart.timeAxis.barWindow();
                                     for (let k = Math.max(0, from); k <= i; k++) {
                                         const q = c.series.at(k);
                                         if (q) return 'close' in q ? q.close : q.value;

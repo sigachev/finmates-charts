@@ -1,0 +1,14 @@
+import { mountChart, type Datafeed } from '@finmates/charts-core';
+import { IndicatorManager } from '@finmates/charts-indicators';
+import { DrawingManager } from '@finmates/charts-drawings';
+import { RangeBand } from '@finmates/charts-crypto';
+import { FinmatesChart, Sparkline, migrateChartState } from '@finmates/charts-react';
+declare const feed: Datafeed;
+const chart = mountChart(document.body, {});
+const s = chart.mainPane.newSeries('candles');
+new IndicatorManager(chart, s).add('rsi');
+new DrawingManager(chart).setTool('trendLine');
+new RangeBand(chart, { lower: 1, upper: 2 });
+migrateChartState({});
+export const a = <FinmatesChart datafeed={feed} symbol="BTC" />;
+export const b = <Sparkline data={[1, 2, 3]} />;

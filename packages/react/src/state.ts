@@ -1,4 +1,4 @@
-import type { BrickOptions, PriceScaleMode, Resolution, SeriesType, TimeZoneMode } from '@finmates/charts-core';
+import { normalizeResolution, type BrickOptions, type PriceAxisMode, type Resolution, type SeriesKind, type TimeZoneMode } from '@finmates/charts-core';
 import type { Drawing } from '@finmates/charts-drawings';
 import type { IndicatorState } from '@finmates/charts-indicators';
 
@@ -9,10 +9,10 @@ export interface ChartState {
     version: 2;
     symbol: string;
     interval: Resolution;
-    chartType: SeriesType;
+    chartType: SeriesKind;
     /** Box size, reversal and lines for Renko, Kagi, point & figure, line break and range. */
     brick?: Partial<BrickOptions>;
-    scaleMode: PriceScaleMode;
+    scaleMode: PriceAxisMode;
     timeZone: TimeZoneMode | 'exchange';
     /** Symbols drawn on top of the main one for comparison. */
     compare?: string[];
@@ -41,9 +41,10 @@ export function migrateChartState(raw: unknown): Partial<ChartState> | undefined
     const symbol = str(raw.symbol);
     if (symbol) out.symbol = symbol;
     const interval = str(raw.interval);
-    if (interval && /^\d*[DWM]?$/i.test(interval)) out.interval = interval;
-    if (typeof raw.chartType === 'string' && TYPES.includes(raw.chartType)) out.chartType = raw.chartType as SeriesType;
-    if (typeof raw.scaleMode === 'string' && SCALES.includes(raw.scaleMode)) out.scaleMode = raw.scaleMode as PriceScaleMode;
+    const r = interval ? normalizeResolution(interval) : null;
+    if (r) out.interval = r;
+    if (typeof raw.chartType === 'string' && TYPES.includes(raw.chartType)) out.chartType = raw.chartType as SeriesKind;
+    if (typeof raw.scaleMode === 'string' && SCALES.includes(raw.scaleMode)) out.scaleMode = raw.scaleMode as PriceAxisMode;
     const tz = str(raw.timeZone);
     if (tz) out.timeZone = tz as ChartState['timeZone'];
     if (isObj(raw.brick)) out.brick = raw.brick as Partial<BrickOptions>;

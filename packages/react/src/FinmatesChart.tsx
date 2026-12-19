@@ -1,10 +1,11 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-    createChart,
+    mountChart,
     darkTheme,
     lightTheme,
     DataController,
     resolutionLabel,
+    normalizeResolution,
     formatPrice,
     withAlpha,
     type Chart,
@@ -18,11 +19,11 @@ import {
     type PriceLine,
     type Datafeed,
     type DataStatus,
-    type PriceScaleMode,
+    type PriceAxisMode,
     type Resolution,
     type Series,
     type SeriesPoint,
-    type SeriesType,
+    type SeriesKind,
     type TimeZoneMode,
 } from '@finmates/charts-core';
 import { DrawingManager, TOOLS, type Drawing, type MagnetMode, type ToolDef } from '@finmates/charts-drawings';
@@ -36,7 +37,7 @@ import { injectCss, themeVars } from './styles';
 import { ColorPicker, IconButton, MenuItem, Popover, pointAnchor, type Anchor } from './ui';
 import type { LayoutInfo, LayoutStore } from './layouts';
 
-export const CHART_TYPES: { type: SeriesType; label: string; group: 'Time' | 'Price action' }[] = [
+export const CHART_TYPES: { type: SeriesKind; label: string; group: 'Time' | 'Price action' }[] = [
     { type: 'bars', label: 'Bars', group: 'Time' },
     { type: 'candles', label: 'Candles', group: 'Time' },
     { type: 'hollowCandles', label: 'Hollow candles', group: 'Time' },
@@ -64,7 +65,7 @@ export interface FinmatesChartProps {
     interval?: Resolution;
     /** Interval buttons on the toolbar. */
     intervals?: Resolution[];
-    chartType?: SeriesType;
+    chartType?: SeriesKind;
     theme?: 'dark' | 'light';
     /** Your own colors on top of the light or dark theme (background, up/down, fonts...). */
     themeOverrides?: Partial<ChartTheme>;
@@ -92,8 +93,8 @@ export interface FinmatesChartProps {
     onCreateAlert?: (price: number, symbol: string) => void;
     /** Saves named layouts (see localLayoutStore); shows the layouts menu on the toolbar. */
     layoutStore?: LayoutStore;
-    /** The chart exists: attach your own primitives here (range bands, marks...). Return a cleanup. */
-    onReady?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
+    /** The chart exists: attach your own layers here (range bands, marks...). Return a cleanup. */
+    onMount?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
     toolbar?: boolean;
     drawingToolbar?: boolean;
     className?: string;
@@ -113,7 +114,7 @@ export interface FinmatesChartHandle {
     screenshot(): Promise<Blob | null>;
 }
 
-const DEFAULT_INTERVALS: Resolution[] = ['1', '5', '15', '60', '240', '1D', '1W'];
+const DEFAULT_INTERVALS: Resolution[] = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
 const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
     { value: 'exchange', label: 'Exchange' },
     { value: 'local', label: 'My time zone' },
@@ -309,13 +310,16 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         datafeed,
         theme = 'dark',
         themeOverrides,
-        intervals = DEFAULT_INTERVALS,
+        intervals: intervalsProp = DEFAULT_INTERVALS,
         toolbar = true,
         drawingToolbar = true,
         volume = true,
         onStateChange,
     } = props;
     injectCss();
+    // Older spellings ('60', '1D') still work.
+    const norm = (r: string) => normalizeResolution(r) ?? r;
+    const intervals = useMemo(() => intervalsProp.map(norm), [intervalsProp.join()]); // eslint-disable-line react-hooks/exhaustive-deps
     const t = useMemo<ChartTheme>(() => ({ ...(theme === 'light' ? lightTheme : darkTheme), ...themeOverrides }), [theme, themeOverrides]);
 
     const rootRef = useRef<HTMLDivElement>(null);
@@ -326,9 +330,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [pickingReplay, setPickingReplay] = useState(false);
     const init = useMemo(() => migrateChartState(props.initialState), []); // eslint-disable-line react-hooks/exhaustive-deps
     const [symbol, setSymbol] = useState(init?.symbol ?? props.symbol);
-    const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
-    const [chartType, setChartType] = useState<SeriesType>(init?.chartType ?? props.chartType ?? 'candles');
-    const [scaleMode, setScaleMode] = useState<PriceScaleMode>(init?.scaleMode ?? 'normal');
+    const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? norm(props.interval ?? '1d'));
+    const [chartType, setChartType] = useState<SeriesKind>(init?.chartType ?? props.chartType ?? 'candles');
+    const [scaleMode, setScaleMode] = useState<PriceAxisMode>(init?.scaleMode ?? 'normal');
     const [brick, setBrick] = useState<Partial<BrickOptions>>(init?.brick ?? {});
     const [compare, setCompare] = useState<string[]>(init?.compare ?? []);
     const compareRef = useRef(new Map<string, { series: Series; feed: DataController; color: string }>());
@@ -344,17 +348,19 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
-    // Props that change later win over the saved state (not on mount: the saved state wins then).
-    const mounted = useRef(false);
+    // Props that change later win over the saved state (on mount the saved state wins). Compares with the
+    // previous value rather than skipping the first run, which breaks under React StrictMode.
+    const prevProps = useRef({ symbol: props.symbol, interval: props.interval });
     useEffect(() => {
-        if (mounted.current) setSymbol(props.symbol);
+        if (prevProps.current.symbol === props.symbol) return;
+        prevProps.current.symbol = props.symbol;
+        setSymbol(props.symbol);
     }, [props.symbol]);
     useEffect(() => {
-        if (mounted.current && props.interval) setIntervalState(props.interval);
-    }, [props.interval]);
-    useEffect(() => {
-        mounted.current = true;
-    }, []);
+        if (prevProps.current.interval === props.interval) return;
+        prevProps.current.interval = props.interval;
+        if (props.interval) setIntervalState(norm(props.interval));
+    }, [props.interval]); // eslint-disable-line react-hooks/exhaustive-deps
     // Drawings of the other symbols (the current symbol's are in the drawing manager).
     const drawingsBySymbol = useRef<Record<string, Drawing[]>>({ ...init?.drawings });
     const drawingsSymbol = useRef(symbol);
@@ -362,9 +368,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     // ---------- create the chart once ----------
     useEffect(() => {
         const el = plotRef.current!;
-        const c = createChart(el, { theme: t });
-        const price = c.mainPane.addSeries(chartType, { priceLineVisible: true });
-        const vol = c.mainPane.addSeries('histogram', { scale: 'overlay', format: 'volume', lastValueVisible: false, legend: false, visible: volume });
+        const c = mountChart(el, { theme: t });
+        const price = c.mainPane.newSeries(chartType, { showPriceLine: true });
+        const vol = c.mainPane.newSeries('histogram', { scale: 'overlay', format: 'volume', showLastValue: false, legend: false, visible: volume });
         c.setMainSeries(price);
         const feed = new DataController(c, price, datafeed);
         const indicators = new IndicatorManager(c, price);
@@ -388,7 +394,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 const root = rootRef.current;
                 if (!root || !p.pane) return;
                 const r = c.element.getBoundingClientRect();
-                const hit = drawings.hitTest(p);
+                const hit = drawings.drawingAt(p);
                 const ind = p.pane !== c.mainPane ? indicators.list().find((x) => x.pane === p.pane) : undefined;
                 if (hit) drawings.select(hit.drawing.id);
                 setMenu({
@@ -409,11 +415,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 const pane = c.panes[d.pane] ?? c.mainPane;
                 const a = d.points[0];
                 drawings.select(d.id);
-                setMenu({ kind: 'style', anchor: pointAnchor(r.left + c.timeToX(a.time), r.top + pane.priceScale.priceToY(a.price)) });
+                setMenu({ kind: 'style', anchor: pointAnchor(r.left + c.timeToX(a.time), r.top + pane.priceAxis.priceToY(a.price)) });
             }),
         ];
         setChart(c);
-        const cleanup = props.onReady?.({ chart: c, price, indicators, drawings });
+        const cleanup = props.onMount?.({ chart: c, price, indicators, drawings });
         return () => {
             if (typeof cleanup === 'function') cleanup();
             offs.forEach((o) => o());
@@ -433,21 +439,21 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     // ---------- keep the chart in sync with state ----------
     useEffect(() => {
         if (!chart || !parts.current) return;
-        chart.applyOptions({ theme: t });
+        chart.configure({ theme: t });
         const { price, volume: vol } = parts.current;
         const up = withAlpha(t.up, 0.4);
         const down = withAlpha(t.down, 0.4);
         const point = (b: SeriesPoint): SeriesPoint => ('close' in b ? { time: b.time, value: b.volume ?? 0, color: b.close >= b.open ? up : down } : { time: b.time, value: 0 });
         const bars = () => (price.priceAction ? price.getDisplayData() : price.getData());
-        vol.setData(bars().map(point));
+        vol.setPoints(bars().map(point));
         return chart.on('seriesData', ({ series, from }) => {
             if (series !== price) return;
             const all = bars();
-            if (from === undefined || price.priceAction) return vol.setData(all.map(point));
+            if (from === undefined || price.priceAction) return vol.setPoints(all.map(point));
             // Live tick: only the last bar(s) changed.
             let i = all.length;
             while (i > 0 && all[i - 1].time >= from) i--;
-            vol.setTail(from, all.slice(i).map(point));
+            vol.replaceFrom(from, all.slice(i).map(point));
         });
     }, [chart, t]);
 
@@ -459,21 +465,21 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     }, [chart, props.priceLines, props.onPriceLineMove, props.onPriceLineCancel, props.onPriceLineClick]);
 
     useEffect(() => {
-        parts.current?.volume.applyOptions({ visible: volume });
+        parts.current?.volume.configure({ visible: volume });
     }, [chart, volume]);
 
     useEffect(() => {
-        parts.current?.price.applyOptions({ brick: { boxSize: 'auto', reversal: 3, lineBreak: 3, ...brick } });
+        parts.current?.price.configure({ brick: { boxSize: 'auto', reversal: 3, lineBreak: 3, ...brick } });
         parts.current?.price.setType(chartType);
     }, [chart, chartType, brick]);
 
     useEffect(() => {
-        if (chart) chart.setPriceScaleMode(scaleMode);
+        if (chart) chart.setPriceAxisMode(scaleMode);
     }, [chart, scaleMode]);
 
     const timeZone: TimeZoneMode = tzChoice === 'exchange' ? status?.symbol?.timezone ?? 'UTC' : tzChoice;
     useEffect(() => {
-        chart?.applyOptions({ timeZone });
+        chart?.configure({ timeZone });
     }, [chart, timeZone]);
 
     // Each symbol has its own drawings: park the old symbol's, bring out the new one's.
@@ -511,7 +517,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
 
     // Marks from the datafeed, for the loaded date range.
     useEffect(() => {
-        if (!chart || !parts.current || !datafeed.getMarks || !status?.symbol || status.loading) return;
+        if (!chart || !parts.current || !datafeed.loadMarks || !status?.symbol || status.loading) return;
         const { price, marks } = parts.current;
         let alive = true;
         let first: number | undefined;
@@ -519,7 +525,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             const data = price.getData();
             if (!data.length || data[0].time === first) return;
             first = data[0].time;
-            datafeed.getMarks!(status.symbol!.symbol, first, data[data.length - 1].time + chart.timeScale.intervalSeconds).then(
+            datafeed.loadMarks!(status.symbol!.symbol, first, data[data.length - 1].time + chart.timeAxis.intervalSeconds).then(
                 (m) => alive && marks.setMarks(m),
                 () => undefined,
             );
@@ -560,7 +566,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         for (const [sym, c] of map) {
             if (!compare.includes(sym)) {
                 c.feed.destroy();
-                chart.mainPane.removeSeries(c.series);
+                chart.mainPane.dropSeries(c.series);
                 map.delete(sym);
             }
         }
@@ -569,7 +575,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             if (!c) {
                 const used = new Set([...map.values()].map((x) => x.color));
                 const color = COMPARE_COLORS.find((x) => !used.has(x)) ?? COMPARE_COLORS[map.size % COMPARE_COLORS.length];
-                const series = chart.mainPane.addSeries('line', { compare: true, color, lineWidth: 1.5, title: sym, priceLineVisible: false });
+                const series = chart.mainPane.newSeries('line', { compare: true, color, lineWidth: 1.5, title: sym, showPriceLine: false });
                 c = { series, feed: new DataController(chart, series, datafeed, 500, false), color };
                 map.set(sym, c);
             }
@@ -655,10 +661,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 await p.feed.loadMore();
                 if (p.price.getData()[0]?.time === first) break;
             }
-            const ts = chart.timeScale;
-            const half = Math.max(10, Math.round(ts.width / ts.barSpacing / 2));
-            const i = ts.timeToIndex(time);
-            ts.setVisibleRange(i - half, i + half);
+            const ts = chart.timeAxis;
+            const half = Math.max(10, Math.round(ts.width / ts.pxPerBar / 2));
+            const i = ts.indexOfTime(time);
+            ts.showIndices(i - half, i + half);
             chart.setSyncedCrosshair(time);
             chart.invalidate();
             setTimeout(() => chart.setSyncedCrosshair(null), 2500);
@@ -670,7 +676,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         () =>
             new Promise<Blob | null>((resolve) => {
                 if (!chart) return resolve(null);
-                chart.takeScreenshot().toBlob((b) => resolve(b), 'image/png');
+                chart.snapshot().toBlob((b) => resolve(b), 'image/png');
             }),
         [chart],
     );
@@ -736,10 +742,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         >
             {toolbar && (
                 <div className="fmc-top" role="toolbar" aria-label="Chart toolbar">
-                    <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'symbol' })} title="Change symbol" disabled={!datafeed.searchSymbols}>
+                    <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'symbol' })} title="Change symbol" disabled={!datafeed.findSymbols}>
                         {status?.symbol?.logoUrl && <img src={status.symbol.logoUrl} alt="" width={18} height={18} style={{ borderRadius: 9 }} />}
                         <span className="fmc-sym">{status?.symbol?.symbol ?? symbol}</span>
-                        {datafeed.searchSymbols && Icons.search}
+                        {datafeed.findSymbols && Icons.search}
                     </button>
                     <span className="fmc-sep" />
                     {quick.map((r) => (
@@ -752,7 +758,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     )}
                     <span className="fmc-sep" />
                     <IconButton icon={chartType} title={`Chart type: ${typeDef.label}`} onClick={(e) => openMenu('type', e)} />
-                    <IconButton icon="plus" title="Compare symbol" disabled={!datafeed.searchSymbols} onClick={() => setDialog({ kind: 'compare' })} />
+                    <IconButton icon="plus" title="Compare symbol" disabled={!datafeed.findSymbols} onClick={() => setDialog({ kind: 'compare' })} />
                     <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'indicators' })}>
                         {Icons.indicators}
                         <span className="fmc-hide-sm">Indicators</span>
@@ -839,7 +845,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 ))}
                             </select>
                             <span className="fmc-num fmc-mut" style={{ padding: '0 6px' }}>
-                                {replay.time !== null ? formatCrosshairTime(replay.time, chart?.timeScale.intervalSeconds ?? 60, timeZone) : ''}
+                                {replay.time !== null ? formatCrosshairTime(replay.time, chart?.timeAxis.intervalSeconds ?? 60, timeZone) : ''}
                             </span>
                             <IconButton icon="replay" title="Pick another start" onClick={() => setPickingReplay(true)} />
                             <button type="button" className="fmc-btn" onClick={() => parts.current!.replay.stop()}>
@@ -944,7 +950,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     {menu.kind === 'context' && menu.at && (
                         <ContextMenu
                             at={menu.at}
-                            fmt={(v) => chart?.panes[menu.at!.paneIndex]?.priceScale.format(v) ?? String(v)}
+                            fmt={(v) => chart?.panes[menu.at!.paneIndex]?.priceAxis.format(v) ?? String(v)}
                             drawing={menu.at.drawingId ? dm?.list.find((d) => d.id === menu.at!.drawingId) : undefined}
                             indicator={menu.at.indicatorUid ? im?.get(menu.at.indicatorUid) : undefined}
                             canAlert={!!props.onCreateAlert && menu.at.paneIndex === 0}
@@ -952,11 +958,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             actions={{
                                 alert: (price) => props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol),
                                 resetView: () => {
-                                    chart?.timeScale.scrollToRealtime();
-                                    chart?.panes.forEach((pn) => (pn.priceScale.autoScale = true));
+                                    chart?.timeAxis.showLatest();
+                                    chart?.panes.forEach((pn) => (pn.priceAxis.autoFit = true));
                                     chart?.invalidate();
                                 },
-                                copyPrice: (price) => void navigator.clipboard?.writeText(chart?.mainPane.priceScale.format(price) ?? String(price)),
+                                copyPrice: (price) => void navigator.clipboard?.writeText(chart?.mainPane.priceAxis.format(price) ?? String(price)),
                                 horizontalLine: (price, time) => dm?.add('horizontalLine', [{ time, price }], {}, menu.at!.paneIndex),
                                 drawing: (action, id) => {
                                     if (!dm) return;
@@ -1024,7 +1030,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 </>
                             )}
                             <div className="fmc-group">Price scale</div>
-                            {(['normal', 'log', 'percent', 'indexed'] as PriceScaleMode[]).map((m) => (
+                            {(['normal', 'log', 'percent', 'indexed'] as PriceAxisMode[]).map((m) => (
                                 <MenuItem
                                     key={m}
                                     label={{ normal: 'Regular', log: 'Logarithmic', percent: 'Percent', indexed: 'Indexed to 100' }[m]}
@@ -1047,7 +1053,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 label="Grid lines"
                                 on={chart?.options.grid}
                                 onClick={() => {
-                                    chart?.applyOptions({ grid: !chart.options.grid });
+                                    chart?.configure({ grid: !chart.options.grid });
                                     bump();
                                 }}
                             />
@@ -1055,7 +1061,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 label="Crosshair snaps to price"
                                 on={chart?.options.crosshair === 'magnet'}
                                 onClick={() => {
-                                    chart?.applyOptions({ crosshair: chart.options.crosshair === 'magnet' ? 'free' : 'magnet' });
+                                    chart?.configure({ crosshair: chart.options.crosshair === 'magnet' ? 'free' : 'magnet' });
                                     bump();
                                 }}
                             />

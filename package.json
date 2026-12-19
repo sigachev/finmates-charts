@@ -9,9 +9,13 @@
     "build": "npm run build -w @finmates/charts-core -w @finmates/charts-indicators -w @finmates/charts-drawings -w @finmates/charts-crypto -w @finmates/charts-react",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "npm run dev -w playground"
+    "dev": "npm run dev -w playground",
+    "e2e": "playwright test",
+    "check:ts49": "node scripts/check-ts49.mjs",
+    "check:originality": "python3 scripts/originality.py"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

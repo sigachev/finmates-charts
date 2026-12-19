@@ -1,5 +1,5 @@
 import type { Chart, ChartPointer } from './chart';
-import type { Pane, PanePrimitive, PaneView } from './pane';
+import type { Pane, PaneLayer, PaneView } from './pane';
 import { setLineStyle, withAlpha } from './renderers';
 
 export type PriceLineKind = 'alert' | 'order' | 'position' | 'custom';
@@ -49,7 +49,7 @@ interface Box {
 export class PriceLines {
     private lines: PriceLine[] = [];
     private boxes: Box[] = [];
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
     private detach: () => void;
     private drag: { line: PriceLine; price: number } | null = null;
     private hover: { id: string; part: 'line' | 'cancel' } | null = null;
@@ -64,7 +64,7 @@ export class PriceLines {
                     background: withAlpha(this.colorOf(l), l.muted ? 0.5 : 1),
                 })),
         };
-        pane.attachPrimitive(this.prim);
+        pane.addLayer(this.prim);
         this.detach = chart.addInteractionHandler({
             pointerDown: (p) => this.down(p),
             pointerMove: (p, dragging) => this.move(p, dragging),
@@ -89,7 +89,7 @@ export class PriceLines {
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.detach();
         this.chart.invalidate();
     }

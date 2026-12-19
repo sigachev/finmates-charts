@@ -23,17 +23,17 @@ function fakeChart() {
         get mainPane() {
             return panes[0];
         },
-        addPane: () => {
+        newPane: () => {
             const p = new Pane(hooks);
             panes.push(p);
             return p;
         },
-        removePane: () => undefined,
+        dropPane: () => undefined,
         invalidate: () => undefined,
-        timeScale: { intervalSeconds: 60 },
+        timeAxis: { intervalSeconds: 60 },
         options: { timeZone: 'UTC' },
     };
-    chart.addPane();
+    chart.newPane();
     return chart as unknown as Chart;
 }
 
@@ -55,8 +55,8 @@ describe('live updates recompute only the end, with the same values as a full re
         it(def.id, () => {
             const bars = randomBars(9000, def.id.length + 7);
             const chart = fakeChart();
-            const price = chart.mainPane.addSeries('candles');
-            price.setData(bars);
+            const price = chart.mainPane.newSeries('candles');
+            price.setPoints(bars);
             const live = new IndicatorManager(chart, price);
             const inst = live.add(def.id);
             let tailRuns = 0;
@@ -70,15 +70,15 @@ describe('live updates recompute only the end, with the same values as a full re
                 for (let k = 0; k < 12; k++) {
                     if (k % 3 === 2) last = { time: last.time + 60, open: last.close, high: last.close * 1.001, low: last.close * 0.999, close: last.close * 1.0005, volume: 5 };
                     else last = { ...last, close: last.close * (k % 2 ? 0.997 : 1.004), high: Math.max(last.high, last.close * 1.004), low: Math.min(last.low, last.close * 0.997), volume: (last.volume ?? 0) + 3 };
-                    price.update(last);
+                    price.pushPoint(last);
                 }
             } finally {
                 def.compute = compute;
             }
             // Fresh chart with the final bars, computed in one go.
             const ref = fakeChart();
-            const refPrice = ref.mainPane.addSeries('candles');
-            refPrice.setData(price.getData());
+            const refPrice = ref.mainPane.newSeries('candles');
+            refPrice.setPoints(price.getData());
             const refInst = new IndicatorManager(ref, refPrice).add(def.id);
             for (const plot of def.plots) {
                 const a = inst.series.get(plot.id)!.getData();

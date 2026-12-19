@@ -1,8 +1,8 @@
 import type { Chart, ChartPointer } from './chart';
-import type { Mark } from './datafeed';
-import type { Pane, PanePrimitive, PaneView } from './pane';
+import type { BarMark } from './datafeed';
+import type { Pane, PaneLayer, PaneView } from './pane';
 
-const KIND: Record<Mark['kind'], { letter: string; color: string; below: boolean }> = {
+const KIND: Record<BarMark['kind'], { letter: string; color: string; below: boolean }> = {
     buy: { letter: 'B', color: '#089981', below: true },
     sell: { letter: 'S', color: '#f23645', below: false },
     news: { letter: 'N', color: '#787b86', below: false },
@@ -10,26 +10,26 @@ const KIND: Record<Mark['kind'], { letter: string; color: string; below: boolean
     info: { letter: 'i', color: '#2962ff', below: false },
 };
 
-/** Marks from the datafeed (`getMarks`): trades, news, alerts. Hover shows the text. */
+/** Marks from the datafeed (`loadMarks`): trades, news, alerts. Hover shows the text. */
 export class MarksLayer {
-    private marks: Mark[] = [];
-    private hovered: Mark | null = null;
-    private readonly prim: PanePrimitive;
+    private marks: BarMark[] = [];
+    private hovered: BarMark | null = null;
+    private readonly prim: PaneLayer;
     private detach: () => void;
     private maxTime: number | null = null;
     /** Where each mark was drawn last frame (hit tests and the hover text use it). */
-    private placed = new Map<Mark, { x: number; y: number; r: number }>();
+    private placed = new Map<BarMark, { x: number; y: number; r: number }>();
 
     constructor(private readonly chart: Chart, private readonly pane: Pane = chart.mainPane) {
         this.prim = { draw: (v) => this.draw(v), drawOverlay: (v) => this.tip(v) };
-        pane.attachPrimitive(this.prim);
+        pane.addLayer(this.prim);
         this.detach = chart.addInteractionHandler({
             pointerMove: (p) => this.move(p),
             cursor: () => (this.hovered ? 'pointer' : undefined),
         });
     }
 
-    setMarks(marks: Mark[]): void {
+    setMarks(marks: BarMark[]): void {
         this.marks = [...marks].sort((a, b) => a.time - b.time);
         this.hovered = null;
         this.chart.invalidate();
@@ -44,22 +44,22 @@ export class MarksLayer {
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.detach();
     }
 
     /** Positions of the marks on visible bars; marks on the same bar and side stack up. */
     private layout(v: PaneView): void {
         this.placed.clear();
-        const ts = this.chart.timeScale;
+        const ts = this.chart.timeAxis;
         if (!ts.count) return;
-        const ps = this.pane.priceScale;
-        const r = Math.max(6, Math.min(9, ts.barSpacing * 0.45));
+        const ps = this.pane.priceAxis;
+        const r = Math.max(6, Math.min(9, ts.pxPerBar * 0.45));
         const main = this.chart.getMainSeries();
         const stack = new Map<string, number>();
         for (const m of this.marks) {
             if (this.maxTime !== null && m.time > this.maxTime) break;
-            const index = ts.timeToIndex(m.time);
+            const index = ts.indexOfTime(m.time);
             if (index < v.from - 1 || index > v.to + 1) continue;
             const x = ts.indexToX(index);
             if (m.price !== undefined) {
@@ -118,7 +118,7 @@ export class MarksLayer {
     }
 
     private move(p: ChartPointer): void {
-        let found: Mark | null = null;
+        let found: BarMark | null = null;
         if (p.pane === this.pane) {
             for (const [m, at] of this.placed) if (Math.hypot(at.x - p.x, at.y - p.y) <= at.r + 3) found = m;
         }

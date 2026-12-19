@@ -1,4 +1,4 @@
-import { Series, setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PanePrimitive, type PaneView, type Time } from '@finmates/charts-core';
+import { Series, setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PaneLayer, type PaneView, type Time } from '@finmates/charts-core';
 
 export interface RangeBandOptions {
     lower: number;
@@ -25,7 +25,7 @@ export interface RangeBandOptions {
  * color when it's outside, edge labels on the price axis. In plan mode both edges can be dragged.
  */
 export class RangeBand {
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
     private detachHandler: () => void;
     private o: RangeBandOptions;
     private dragging: 'lower' | 'upper' | null = null;
@@ -37,7 +37,7 @@ export class RangeBand {
         this.o = { mode: 'position', inRangeColor: '#2688eb', outOfRangeColor: '#ff9800', ...options };
         const self = this;
         this.prim = {
-            zOrder: 'bottom',
+            depth: 'under',
             draw: (v) => self.draw(v),
             autoscaleRange: () => ({ min: Math.min(self.o.lower, self.o.upper), max: Math.max(self.o.lower, self.o.upper) }),
             axisLabels: () => [
@@ -45,7 +45,7 @@ export class RangeBand {
                 { price: self.o.lower, background: self.color() },
             ],
         };
-        pane.attachPrimitive(this.prim);
+        pane.addLayer(this.prim);
         this.detachHandler = chart.addInteractionHandler({
             pointerDown: (p) => this.down(p),
             pointerMove: (p, d) => this.move(p, d),
@@ -62,7 +62,7 @@ export class RangeBand {
         return this.o.upper;
     }
 
-    update(options: Partial<RangeBandOptions>): void {
+    configure(options: Partial<RangeBandOptions>): void {
         Object.assign(this.o, options);
         this.chart.invalidate();
     }
@@ -99,7 +99,7 @@ export class RangeBand {
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.detachHandler();
         this.chart.invalidate();
     }
@@ -116,9 +116,9 @@ export class RangeBand {
         let x0 = 0;
         let x1 = width;
         if (this.o.from !== undefined) {
-            const ts = this.chart.timeScale;
-            x0 = Math.max(0, ts.indexToX(ts.timeToIndex(this.o.from)) - ts.barSpacing / 2);
-            if (this.o.to !== undefined) x1 = Math.min(width, ts.indexToX(ts.timeToIndex(this.o.to)) + ts.barSpacing / 2);
+            const ts = this.chart.timeAxis;
+            x0 = Math.max(0, ts.indexToX(ts.indexOfTime(this.o.from)) - ts.pxPerBar / 2);
+            if (this.o.to !== undefined) x1 = Math.min(width, ts.indexToX(ts.indexOfTime(this.o.to)) + ts.pxPerBar / 2);
             if (x1 <= x0) return;
             this.shadeBars(v, yU, yL);
         } else {
@@ -175,7 +175,7 @@ export class RangeBand {
         const hi = Math.max(this.o.lower, this.o.upper);
         const inside = new Path2D();
         const outside = new Path2D();
-        const w = ts.barSpacing;
+        const w = ts.pxPerBar;
         for (let i = from; i <= to; i++) {
             const p = s.at(i);
             if (!p || p.time < this.o.from! || (this.o.to !== undefined && p.time > this.o.to)) continue;
@@ -191,7 +191,7 @@ export class RangeBand {
 
     private edgeAt(p: ChartPointer): 'lower' | 'upper' | null {
         if (p.pane !== this.pane) return null;
-        const ps = this.pane.priceScale;
+        const ps = this.pane.priceAxis;
         if (Math.abs(ps.priceToY(this.o.upper) - p.y) < 6) return 'upper';
         if (Math.abs(ps.priceToY(this.o.lower) - p.y) < 6) return 'lower';
         return null;

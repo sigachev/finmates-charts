@@ -1,6 +1,6 @@
 import {
     Emitter, isBar, setLineStyle, withAlpha,
-    type Bar, type Chart, type LineStyle, type Pane, type PanePrimitive, type PaneView, type Series, type SeriesPoint, type SeriesType, type Time,
+    type Bar, type Chart, type LineStyle, type Pane, type PaneLayer, type PaneView, type Series, type SeriesPoint, type SeriesKind, type Time,
 } from '@finmates/charts-core';
 import { INDICATOR_BY_ID } from './catalog';
 import { defaultInputs, plotValues, type IndicatorDefinition, type IndicatorResult, type InputValue } from './types';
@@ -21,7 +21,7 @@ export interface IndicatorState {
     visible: boolean;
 }
 
-const KIND_TO_SERIES: Record<string, SeriesType> = {
+const KIND_TO_SERIES: Record<string, SeriesKind> = {
     line: 'line',
     histogram: 'histogram',
     stepLine: 'stepLine',
@@ -36,7 +36,7 @@ export class IndicatorInstance {
     result: IndicatorResult = {};
     /** Number of bars the result was computed from. */
     count = 0;
-    readonly primitive: PanePrimitive;
+    readonly layer: PaneLayer;
 
     constructor(
         readonly uid: string,
@@ -48,8 +48,8 @@ export class IndicatorInstance {
         readonly ownPane: boolean,
     ) {
         const self = this;
-        this.primitive = {
-            zOrder: 'bottom',
+        this.layer = {
+            depth: 'under',
             draw(view: PaneView) {
                 if (self.visible) self.drawExtras(view);
             },
@@ -185,7 +185,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
     add(type: string, inputs: Partial<Record<string, InputValue>> = {}, opts: { uid?: string; styles?: Record<string, PlotStyle>; visible?: boolean } = {}): IndicatorInstance {
         const def = INDICATOR_BY_ID[type];
         if (!def) throw new Error(`Unknown indicator: ${type}`);
-        const pane = def.overlay ? this.chart.mainPane : this.chart.addPane(1);
+        const pane = def.overlay ? this.chart.mainPane : this.chart.newPane(1);
         const inst = new IndicatorInstance(
             opts.uid ?? `ind${Date.now().toString(36)}${++uidSeq}`,
             def,
@@ -197,20 +197,20 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         );
         for (const plot of def.plots) {
             const st = inst.plotStyle(plot.id);
-            const s = pane.addSeries(KIND_TO_SERIES[plot.kind], {
+            const s = pane.newSeries(KIND_TO_SERIES[plot.kind], {
                 title: plot.title,
                 color: st.color,
                 lineWidth: st.lineWidth,
                 lineStyle: st.lineStyle,
                 visible: inst.visible && st.visible,
-                lastValueVisible: plot.kind !== 'histogram' || !def.overlay,
+                showLastValue: plot.kind !== 'histogram' || !def.overlay,
                 precision: def.precision,
                 format: type === 'volume' && plot.kind === 'histogram' ? 'volume' : 'price',
                 legend: false,
             });
             inst.series.set(plot.id, s);
         }
-        pane.attachPrimitive(inst.primitive);
+        pane.addLayer(inst.layer);
         this.items.push(inst);
         this.compute(inst);
         this.emit('change', undefined);
@@ -225,7 +225,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         if (patch.visible !== undefined) inst.visible = patch.visible;
         for (const plot of inst.def.plots) {
             const st = inst.plotStyle(plot.id);
-            inst.series.get(plot.id)?.applyOptions({ color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, visible: inst.visible && st.visible });
+            inst.series.get(plot.id)?.configure({ color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, visible: inst.visible && st.visible });
         }
         if (patch.inputs) this.compute(inst);
         this.chart.invalidate();
@@ -235,9 +235,9 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
     remove(uid: string): void {
         const inst = this.get(uid);
         if (!inst) return;
-        inst.series.forEach((s) => inst.pane.removeSeries(s));
-        inst.pane.detachPrimitive(inst.primitive);
-        if (inst.ownPane && inst.pane.series.length === 0) this.chart.removePane(inst.pane);
+        inst.series.forEach((s) => inst.pane.dropSeries(s));
+        inst.pane.removeLayer(inst.layer);
+        if (inst.ownPane && inst.pane.series.length === 0) this.chart.dropPane(inst.pane);
         this.items = this.items.filter((i) => i !== inst);
         this.emit('change', undefined);
     }
@@ -273,7 +273,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
 
     private run(inst: IndicatorInstance, bars: Bar[]): IndicatorResult {
         try {
-            return inst.def.compute(bars, inst.inputs, { interval: this.chart.timeScale.intervalSeconds, timeZone: this.chart.options.timeZone });
+            return inst.def.compute(bars, inst.inputs, { interval: this.chart.timeAxis.intervalSeconds, timeZone: this.chart.options.timeZone });
         } catch (e) {
             console.error(`finmates-charts: ${inst.def.id} failed`, e);
             return {};
@@ -284,7 +284,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         const result = this.run(inst, bars);
         inst.result = result;
         inst.count = bars.length;
-        for (const plot of inst.def.plots) inst.series.get(plot.id)?.setData(this.points(inst, plot.id, bars, 0));
+        for (const plot of inst.def.plots) inst.series.get(plot.id)?.setPoints(this.points(inst, plot.id, bars, 0));
     }
 
     /** Plot points from index `start` on; values past the last bar (forward shifts) get extrapolated times. */
@@ -292,7 +292,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         const values = plotValues(inst.result, plotId);
         const colors = inst.result.colors?.[plotId];
         const n = bars.length;
-        const interval = this.chart.timeScale.intervalSeconds;
+        const interval = this.chart.timeAxis.intervalSeconds;
         const out: SeriesPoint[] = [];
         for (let i = start; i < values.length; i++) {
             const v = values[i];
@@ -351,7 +351,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         inst.result = next;
         inst.count = n;
         const time = bars[q].time;
-        for (const id of plots) inst.series.get(id)?.setTail(time, this.points(inst, id, bars, q));
+        for (const id of plots) inst.series.get(id)?.replaceFrom(time, this.points(inst, id, bars, q));
         return true;
     }
 }

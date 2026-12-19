@@ -1,13 +1,13 @@
-import type { PriceScale } from './priceScale';
+import type { PriceAxis } from './priceAxis';
 import { Series, type SeriesPoint } from './series';
-import type { TimeScale } from './timeScale';
+import type { TimeAxis } from './timeAxis';
 import type { Bar, LineStyle, ValuePoint } from './types';
 
 export interface RenderContext {
     ctx: CanvasRenderingContext2D;
     dpr: number;
-    ts: TimeScale;
-    ps: PriceScale;
+    ts: TimeAxis;
+    ps: PriceAxis;
     from: number;
     to: number;
     /** Pane bounds in CSS px. */
@@ -70,12 +70,12 @@ export function renderSeries(series: Series, rc: RenderContext): void {
     }
 }
 
-function scaleFor(series: Series, rc: RenderContext): PriceScale {
-    const ps = series.options.scale === 'overlay' ? series.overlayScale : rc.ps;
+function scaleFor(series: Series, rc: RenderContext): PriceAxis {
+    const ps = series.options.scale === 'overlay' ? series.overlayAxis : rc.ps;
     const f = series.scaleFactor;
     if (f === 1) return ps;
     // Compared symbols are drawn scaled to the main series' start.
-    const scaled = Object.create(ps) as PriceScale;
+    const scaled = Object.create(ps) as PriceAxis;
     scaled.priceToY = (price: number) => ps.priceToY(price * f);
     return scaled;
 }
@@ -134,7 +134,7 @@ function drawCandles(series: Series, rc: RenderContext, hollow: boolean): void {
     const { ctx, ts, dpr, from, to } = rc;
     const ps = scaleFor(series, rc);
     const o = series.options;
-    const spacing = ts.barSpacing;
+    const spacing = ts.pxPerBar;
     const bodyW = Math.max(1, Math.floor(spacing * 0.72 * dpr) / dpr);
     const thin = spacing * dpr < 3;
     const wickW = (1 / dpr) * Math.max(1, Math.round(dpr));
@@ -151,23 +151,23 @@ function drawCandles(series: Series, rc: RenderContext, hollow: boolean): void {
         const x = ts.indexToX(i);
         const up = hollow ? b.close >= (prevClose ?? b.open) : b.close >= b.open;
         prevClose = b.close;
-        const color = up ? o.upColor : o.downColor;
+        const color = up ? o.riseColor : o.fallColor;
         const yH = ps.priceToY(b.high);
         const yL = ps.priceToY(b.low);
         const yO = ps.priceToY(b.open);
         const yC = ps.priceToY(b.close);
         const cx = crisp(x, dpr);
-        wicks.line((up ? o.wickUpColor : o.wickDownColor) ?? color, cx, yH, cx, yL);
+        wicks.line((up ? o.wickRiseColor : o.wickFallColor) ?? color, cx, yH, cx, yL);
         if (thin) continue;
         const left = Math.round((x - bodyW / 2) * dpr) / dpr;
         const top = Math.min(yO, yC);
         const h = Math.max(1 / dpr, Math.abs(yC - yO));
         if (hollow && b.close > b.open) {
             bodies.rect(bg, left, top, bodyW, h);
-            outlines.strokeRect((up ? o.borderUpColor : o.borderDownColor) ?? color, crisp(left, dpr), crisp(top, dpr), Math.max(0, bodyW - 1 / dpr), Math.max(0, h - 1 / dpr));
+            outlines.strokeRect((up ? o.borderRiseColor : o.borderFallColor) ?? color, crisp(left, dpr), crisp(top, dpr), Math.max(0, bodyW - 1 / dpr), Math.max(0, h - 1 / dpr));
         } else {
             bodies.rect(color, left, top, bodyW, h);
-            const border = up ? o.borderUpColor : o.borderDownColor;
+            const border = up ? o.borderRiseColor : o.borderFallColor;
             if (border && border !== color && bodyW > 3) outlines.strokeRect(border, crisp(left, dpr), crisp(top, dpr), bodyW - 1 / dpr, Math.max(0, h - 1 / dpr));
         }
     }
@@ -180,22 +180,22 @@ function drawOhlcBars(series: Series, rc: RenderContext): void {
     const { ctx, ts, dpr, from, to } = rc;
     const ps = scaleFor(series, rc);
     const o = series.options;
-    const tick = Math.max(1, Math.floor(ts.barSpacing * 0.35));
+    const tick = Math.max(1, Math.floor(ts.pxPerBar * 0.35));
     const batch = new Batch();
     for (let i = from; i <= to; i++) {
         const b = series.at(i) as Bar | undefined;
         if (!b) continue;
         const x = crisp(ts.indexToX(i), dpr);
-        const color = b.close >= b.open ? o.upColor : o.downColor;
+        const color = b.close >= b.open ? o.riseColor : o.fallColor;
         batch.line(color, x, ps.priceToY(b.high), x, ps.priceToY(b.low));
-        if (ts.barSpacing > 3) {
+        if (ts.pxPerBar > 3) {
             const yO = crisp(ps.priceToY(b.open), dpr);
             const yC = crisp(ps.priceToY(b.close), dpr);
             batch.line(color, x - tick, yO, x, yO);
             batch.line(color, x, yC, x + tick, yC);
         }
     }
-    batch.flush(ctx, Math.max(1, Math.min(2, Math.floor(ts.barSpacing / 6))));
+    batch.flush(ctx, Math.max(1, Math.min(2, Math.floor(ts.pxPerBar / 6))));
 }
 
 /** Points of a value series in the visible range (one before and after so lines reach the edges). */
@@ -260,8 +260,8 @@ function drawArea(series: Series, rc: RenderContext): void {
     const pts = linePoints(series, rc);
     if (pts.length < 2) return;
     const grad = ctx.createLinearGradient(0, rc.top, 0, rc.bottom);
-    grad.addColorStop(0, o.topColor ?? withAlpha(o.color, 0.32));
-    grad.addColorStop(1, o.bottomColor ?? withAlpha(o.color, 0.02));
+    grad.addColorStop(0, o.fillTop ?? withAlpha(o.color, 0.32));
+    grad.addColorStop(1, o.fillBottom ?? withAlpha(o.color, 0.02));
     ctx.beginPath();
     tracePath(ctx, pts, false);
     ctx.lineTo(pts[pts.length - 1].x, rc.bottom);
@@ -284,11 +284,11 @@ function drawBaseline(series: Series, rc: RenderContext): void {
     const ps = scaleFor(series, rc);
     const pts = linePoints(series, rc);
     if (pts.length < 2) return;
-    const base = isFinite(o.baseValue) ? o.baseValue : ps.base;
+    const base = isFinite(o.basePrice) ? o.basePrice : ps.base;
     const baseY = Math.max(rc.top, Math.min(rc.bottom, ps.priceToY(base)));
     const halves: [string, number, number][] = [
-        [o.upColor, rc.top, baseY],
-        [o.downColor, baseY, rc.bottom],
+        [o.riseColor, rc.top, baseY],
+        [o.fallColor, baseY, rc.bottom],
     ];
     for (const [color, y0, y1] of halves) {
         if (y1 <= y0) continue;
@@ -321,7 +321,7 @@ function drawHistogram(series: Series, rc: RenderContext): void {
     const { ctx, ts, dpr, from, to } = rc;
     const ps = scaleFor(series, rc);
     const o = series.options;
-    const w = Math.max(1 / dpr, Math.floor(ts.barSpacing * 0.8 * dpr) / dpr);
+    const w = Math.max(1 / dpr, Math.floor(ts.pxPerBar * 0.8 * dpr) / dpr);
     const zeroY = Math.min(rc.bottom, Math.max(rc.top, ps.priceToY(0)));
     const batch = new Batch();
     for (let i = from; i <= to; i++) {
@@ -335,7 +335,7 @@ function drawHistogram(series: Series, rc: RenderContext): void {
 }
 
 function drawDots(series: Series, rc: RenderContext, radius?: number): void {
-    const r = radius ?? Math.max(1, Math.min(3, rc.ts.barSpacing / 4)) * (series.options.lineWidth / 2 || 1);
+    const r = radius ?? Math.max(1, Math.min(3, rc.ts.pxPerBar / 4)) * (series.options.lineWidth / 2 || 1);
     const batch = new Batch();
     for (const pt of linePoints(series, rc)) batch.circle((pt.p as ValuePoint).color ?? series.options.color, pt.x, pt.y, r);
     batch.flush(rc.ctx, 1);
@@ -351,7 +351,7 @@ function drawVolumeCandles(series: Series, rc: RenderContext): void {
         const b = series.at(i) as Bar | undefined;
         if (b?.volume && b.volume > maxVol) maxVol = b.volume;
     }
-    const full = ts.barSpacing * 0.9;
+    const full = ts.pxPerBar * 0.9;
     const wicks = new Batch();
     const bodies = new Batch();
     for (let i = from; i <= to; i++) {
@@ -359,7 +359,7 @@ function drawVolumeCandles(series: Series, rc: RenderContext): void {
         if (!b) continue;
         const x = ts.indexToX(i);
         const w = Math.max(1, maxVol ? full * Math.max(0.15, (b.volume ?? 0) / maxVol) : full * 0.7);
-        const color = b.close >= b.open ? o.upColor : o.downColor;
+        const color = b.close >= b.open ? o.riseColor : o.fallColor;
         const cx = crisp(x, dpr);
         wicks.line(color, cx, ps.priceToY(b.high), cx, ps.priceToY(b.low));
         const yO = ps.priceToY(b.open);
@@ -389,8 +389,8 @@ function drawHlcArea(series: Series, rc: RenderContext): void {
         ctx.fillStyle = withAlpha(color, 0.18);
         ctx.fill();
     };
-    band('h', o.upColor);
-    band('l', o.downColor);
+    band('h', o.riseColor);
+    band('l', o.fallColor);
     const line = (a: 'h' | 'l' | 'c', color: string, width: number) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
@@ -398,8 +398,8 @@ function drawHlcArea(series: Series, rc: RenderContext): void {
         pts.forEach((p, k) => (k ? ctx.lineTo(p.x, p[a]) : ctx.moveTo(p.x, p[a])));
         ctx.stroke();
     };
-    line('h', withAlpha(o.upColor, 0.8), 1);
-    line('l', withAlpha(o.downColor, 0.8), 1);
+    line('h', withAlpha(o.riseColor, 0.8), 1);
+    line('l', withAlpha(o.fallColor, 0.8), 1);
     line('c', o.color, o.lineWidth);
 }
 
@@ -407,7 +407,7 @@ function drawHlcArea(series: Series, rc: RenderContext): void {
 function drawHighLow(series: Series, rc: RenderContext): void {
     const { ctx, ts, dpr, from, to } = rc;
     const ps = scaleFor(series, rc);
-    const w = Math.max(1, Math.floor(ts.barSpacing * 0.6 * dpr) / dpr);
+    const w = Math.max(1, Math.floor(ts.pxPerBar * 0.6 * dpr) / dpr);
     ctx.fillStyle = series.options.color;
     for (let i = from; i <= to; i++) {
         const b = series.at(i) as Bar | undefined;
@@ -422,10 +422,10 @@ function drawColumns(series: Series, rc: RenderContext): void {
     const { ctx, ts, dpr, from, to } = rc;
     const ps = scaleFor(series, rc);
     const o = series.options;
-    const w = Math.max(1 / dpr, Math.floor(ts.barSpacing * 0.8 * dpr) / dpr);
+    const w = Math.max(1 / dpr, Math.floor(ts.pxPerBar * 0.8 * dpr) / dpr);
     let prev = (series.at(from - 1) as Bar | undefined)?.close;
-    const up = withAlpha(o.upColor, 0.75);
-    const down = withAlpha(o.downColor, 0.75);
+    const up = withAlpha(o.riseColor, 0.75);
+    const down = withAlpha(o.fallColor, 0.75);
     const batch = new Batch();
     for (let i = from; i <= to; i++) {
         const b = series.at(i) as Bar | undefined;
@@ -458,7 +458,7 @@ function drawKagi(series: Series, rc: RenderContext): void {
         if (i >= from - 1) {
             const x = ts.indexToX(i);
             const draw = (a: number, c: number, thick: boolean) => {
-                ctx.strokeStyle = thick ? o.upColor : o.downColor;
+                ctx.strokeStyle = thick ? o.riseColor : o.fallColor;
                 ctx.lineWidth = thick ? Math.max(2, o.lineWidth + 1) : 1;
                 ctx.beginPath();
                 ctx.moveTo(x, ps.priceToY(a));
@@ -472,7 +472,7 @@ function drawKagi(series: Series, rc: RenderContext): void {
             const next = series.at(i + 1);
             if (next) {
                 ctx.lineWidth = flipAt !== null ? (yang ? 1 : Math.max(2, o.lineWidth + 1)) : yang ? Math.max(2, o.lineWidth + 1) : 1;
-                ctx.strokeStyle = (flipAt !== null ? !yang : yang) ? o.upColor : o.downColor;
+                ctx.strokeStyle = (flipAt !== null ? !yang : yang) ? o.riseColor : o.fallColor;
                 ctx.beginPath();
                 ctx.moveTo(x, ps.priceToY(b.close));
                 ctx.lineTo(ts.indexToX(i + 1), ps.priceToY(b.close));
@@ -492,7 +492,7 @@ function drawPointFigure(series: Series, rc: RenderContext): void {
     const o = series.options;
     const box = series.brickBox;
     if (!box) return;
-    const size = Math.min(ts.barSpacing * 0.8, Math.abs(ps.priceToY(0) - ps.priceToY(box)) * 0.9 || ts.barSpacing * 0.8);
+    const size = Math.min(ts.pxPerBar * 0.8, Math.abs(ps.priceToY(0) - ps.priceToY(box)) * 0.9 || ts.pxPerBar * 0.8);
     const r = Math.max(1.5, size / 2 - 1);
     ctx.lineWidth = Math.max(1, Math.min(2, size / 8));
     for (let i = from; i <= to; i++) {
@@ -500,7 +500,7 @@ function drawPointFigure(series: Series, rc: RenderContext): void {
         if (!b) continue;
         const x = ts.indexToX(i);
         const up = b.close > b.open;
-        ctx.strokeStyle = up ? o.upColor : o.downColor;
+        ctx.strokeStyle = up ? o.riseColor : o.fallColor;
         const n = Math.round((b.high - b.low) / box);
         for (let k = 0; k <= n; k++) {
             const y = ps.priceToY(b.low + k * box + box / 2);

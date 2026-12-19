@@ -1,4 +1,4 @@
-import { setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PanePrimitive, type PaneView, type Time } from '@finmates/charts-core';
+import { setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PaneLayer, type PaneView, type Time } from '@finmates/charts-core';
 
 export type EventKind = 'buy' | 'sell' | 'add' | 'remove' | 'collect' | 'rebalance' | 'alert' | 'news' | 'earnings' | 'dividend' | 'split';
 
@@ -31,13 +31,13 @@ const STYLE: Record<EventKind, { letter: string; color: string; below: boolean }
  * alerts, news, and for stocks earnings, dividends and splits. Hover shows the text.
  */
 export class EventMarks {
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
     private detachHandler: () => void;
     private hovered: ChartEvent | null = null;
 
     constructor(private readonly chart: Chart, private events: ChartEvent[], private readonly pane: Pane = chart.mainPane) {
         this.prim = { draw: (v) => this.draw(v), drawOverlay: (v) => this.drawTip(v) };
-        pane.attachPrimitive(this.prim);
+        pane.addLayer(this.prim);
         this.detachHandler = chart.addInteractionHandler({
             pointerMove: (p) => this.move(p),
             cursor: () => (this.hovered ? 'pointer' : undefined),
@@ -50,16 +50,16 @@ export class EventMarks {
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.detachHandler();
         this.chart.invalidate();
     }
 
     private place(e: ChartEvent, v: { ps: PaneView['ps']; top: number }): { x: number; y: number; r: number } {
-        const ts = this.chart.timeScale;
-        const index = ts.timeToIndex(e.time);
+        const ts = this.chart.timeAxis;
+        const index = ts.indexOfTime(e.time);
         const x = ts.indexToX(index);
-        const r = Math.max(6, Math.min(9, ts.barSpacing * 0.45));
+        const r = Math.max(6, Math.min(9, ts.pxPerBar * 0.45));
         const st = STYLE[e.kind];
         if (e.price !== undefined) return { x, y: v.ps.priceToY(e.price), r };
         const bar = this.chart.getMainSeries()?.at(index);
@@ -123,7 +123,7 @@ export class EventMarks {
     private move(p: ChartPointer): void {
         let found: ChartEvent | null = null;
         if (p.pane === this.pane) {
-            const v = { ps: this.pane.priceScale, top: this.pane.top };
+            const v = { ps: this.pane.priceAxis, top: this.pane.top };
             for (const e of this.events) {
                 const m = this.place(e, v);
                 if (Math.hypot(m.x - p.x, m.y - p.y) <= m.r + 3) found = e;
@@ -148,22 +148,22 @@ export interface ConeOptions {
 
 /** Expected-move cone from the last price: where the price lands with 68% / 95% odds if volatility holds. */
 export class ExpectedMoveCone {
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
     private o: ConeOptions;
 
     constructor(private readonly chart: Chart, options: Partial<ConeOptions> & { volatility: number }, private readonly pane: Pane = chart.mainPane) {
         this.o = { bars: 30, sigmas: [1, 2], color: '#9c27b0', ...options };
-        this.prim = { zOrder: 'bottom', draw: (v) => this.draw(v), autoscaleRange: () => this.range() };
-        pane.attachPrimitive(this.prim);
+        this.prim = { depth: 'under', draw: (v) => this.draw(v), autoscaleRange: () => this.range() };
+        pane.addLayer(this.prim);
     }
 
-    update(options: Partial<ConeOptions>): void {
+    configure(options: Partial<ConeOptions>): void {
         Object.assign(this.o, options);
         this.chart.invalidate();
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.chart.invalidate();
     }
 
@@ -172,7 +172,7 @@ export class ExpectedMoveCone {
         const last = this.chart.getMainSeries()?.lastPoint();
         if (!last) return [];
         const p = 'close' in last ? last.close : last.value;
-        const years = (bars * this.chart.timeScale.intervalSeconds) / (365 * 86400);
+        const years = (bars * this.chart.timeAxis.intervalSeconds) / (365 * 86400);
         const s = this.o.volatility * Math.sqrt(years);
         return this.o.sigmas.map((k) => ({ sigma: k, low: p * Math.exp(-k * s), high: p * Math.exp(k * s) }));
     }
@@ -187,7 +187,7 @@ export class ExpectedMoveCone {
     private draw(v: PaneView): void {
         const s = this.chart.getMainSeries();
         if (!s || !s.alignedLength) return;
-        const ts = this.chart.timeScale;
+        const ts = this.chart.timeAxis;
         const i0 = s.alignedLength - 1;
         const x0 = ts.indexToX(i0);
         const { ctx, ps } = v;
@@ -239,14 +239,14 @@ export interface Strike {
 
 /** Option strikes as horizontal lines (calls above, puts below), e.g. a hedge's legs or the biggest open interest. */
 export class StrikeLines {
-    private readonly prim: PanePrimitive;
+    private readonly prim: PaneLayer;
 
     constructor(private readonly chart: Chart, private strikes: Strike[], private readonly pane: Pane = chart.mainPane) {
         this.prim = {
             draw: (v) => this.draw(v),
             axisLabels: () => this.strikes.map((s) => ({ price: s.price, background: s.kind === 'call' ? '#089981' : '#f23645' })),
         };
-        pane.attachPrimitive(this.prim);
+        pane.addLayer(this.prim);
     }
 
     setStrikes(strikes: Strike[]): void {
@@ -255,7 +255,7 @@ export class StrikeLines {
     }
 
     destroy(): void {
-        this.pane.detachPrimitive(this.prim);
+        this.pane.removeLayer(this.prim);
         this.chart.invalidate();
     }
 

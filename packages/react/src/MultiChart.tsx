@@ -63,12 +63,12 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
     const [active, setActive] = useState(0);
     const [shared, setShared] = useState<{ symbol: string; interval: Resolution }>({
         symbol: initialState?.charts?.[0]?.symbol ?? symbols[0],
-        interval: initialState?.charts?.[0]?.interval ?? props.interval ?? '60',
+        interval: initialState?.charts?.[0]?.interval ?? props.interval ?? '1h',
     });
     const [own, setOwn] = useState(() =>
         [0, 1, 2, 3].map((i) => ({
             symbol: initialState?.charts?.[i]?.symbol ?? symbols[Math.min(i, symbols.length - 1)],
-            interval: initialState?.charts?.[i]?.interval ?? props.interval ?? '60',
+            interval: initialState?.charts?.[i]?.interval ?? props.interval ?? '1h',
         })),
     );
     const charts = useRef<(Chart | null)[]>([null, null, null, null]);
@@ -89,17 +89,17 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
         charts.current.slice(0, count).forEach((c, i) => {
             if (!c) return;
             offs.push(
-                c.on('crosshairMove', (x) => {
+                c.on('hover', (x) => {
                     // Live updates on other charts also report the crosshair; only the hovered chart leads.
                     if (!sync.crosshair || hovered.current !== i) return;
                     charts.current.slice(0, count).forEach((o, j) => j !== i && o?.setSyncedCrosshair(x.index === null ? null : x.time));
                 }),
-                c.on('visibleRangeChange', () => {
+                c.on('viewChange', () => {
                     if (!sync.time || syncing.current || i !== active) return;
-                    const r = c.visibleTimeRange();
+                    const r = c.shownTimes();
                     if (!r) return;
                     syncing.current = true;
-                    charts.current.slice(0, count).forEach((o, j) => j !== i && o?.setVisibleTimeRange(r.from, r.to));
+                    charts.current.slice(0, count).forEach((o, j) => j !== i && o?.showTimes(r.from, r.to));
                     syncing.current = false;
                 }),
             );
@@ -164,10 +164,10 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
                                 states.current[i] = s;
                                 report();
                             }}
-                            onReady={(api) => {
+                            onMount={(api) => {
                                 charts.current[i] = api.chart;
                                 setReady((n) => n + 1);
-                                const cleanup = chartProps.onReady?.(api);
+                                const cleanup = chartProps.onMount?.(api);
                                 return () => {
                                     charts.current[i] = null;
                                     if (typeof cleanup === 'function') cleanup();

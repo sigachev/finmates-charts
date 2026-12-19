@@ -1,4 +1,4 @@
-import { StrictMode, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
 import type { PriceLine } from '@finmates/charts-core';
@@ -30,14 +30,15 @@ function App() {
         { id: 'o1', kind: 'order', price: 38200, title: 'Limit buy', quantity: '0.25', draggable: true, cancellable: true },
         { id: 'p1', kind: 'position', price: 37900, title: 'Long', quantity: '0.40', text: '+$412.30', pnl: 412.3 },
     ]);
+    useEffect(() => void Object.assign(window, { priceLines: lines }), [lines]);
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
     const rows = useMemo(
         () =>
             ['BTC', 'ETH', 'SOL'].map((s) => {
-                const hourly = aggregateBars(demoMinuteBars(s), '60').slice(-24 * 7);
-                const daily = aggregateBars(demoMinuteBars(s), '1D').slice(-30);
+                const hourly = aggregateBars(demoMinuteBars(s), '1h').slice(-24 * 7);
+                const daily = aggregateBars(demoMinuteBars(s), '1d').slice(-30);
                 const first = hourly[0].close;
                 const last = hourly[hourly.length - 1].close;
                 return { s, hourly, daily, last, change: ((last - first) / first) * 100 };
@@ -62,7 +63,7 @@ function App() {
                 <FinmatesChart
                     datafeed={demoDatafeed}
                     symbol={symbol}
-                    interval="60"
+                    interval="1h"
                     theme={theme}
                     timeZone="UTC"
                     defaultIndicators={[{ type: 'ema', inputs: { length: 21 } }, { type: 'bb' }, { type: 'rsi' }]}
@@ -70,7 +71,7 @@ function App() {
                     onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                    onReady={(api) => void Object.assign(window, { fm: api })}
+                    onMount={(api) => void Object.assign(window, { fm: api })}
                     layoutStore={layouts}
                     priceLines={symbol === 'BTC' ? lines : []}
                     onPriceLineMove={(l, price) => setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, price: Math.round(price * 100) / 100 } : x)))}
@@ -79,6 +80,7 @@ function App() {
                     style={{ borderRadius: 8, border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)'}` }}
                 />
             </div>
+            <div style={{ overflowX: 'auto', flex: 'none' }}>
             <table id="list" style={{ margin: '0 8px 8px', borderCollapse: 'collapse' }}>
                 <thead>
                     <tr style={{ color: theme === 'dark' ? '#8b8f98' : '#6b7280', textAlign: 'left' }}>
@@ -105,6 +107,7 @@ function App() {
                     ))}
                 </tbody>
             </table>
+            </div>
         </div>
     );
 }

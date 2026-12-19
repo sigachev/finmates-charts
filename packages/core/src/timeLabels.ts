@@ -3,7 +3,7 @@ import type { Time } from './types';
 /** 'local' (the viewer's clock), 'UTC', or an IANA zone such as 'America/New_York' (exchange time for stocks). */
 export type TimeZoneMode = 'local' | 'UTC' | (string & {});
 
-export interface TimeMark {
+export interface AxisTick {
     index: number;
     weight: number;
     label: string;
@@ -76,8 +76,8 @@ export function timeMarks(
     indexToX: (i: number) => number,
     tz: TimeZoneMode,
     minSpacing = 80,
-): TimeMark[] {
-    const candidates: TimeMark[] = [];
+): AxisTick[] {
+    const candidates: AxisTick[] = [];
     const start = Math.max(1, from);
     let prev = parts(times[start - 1] ?? times[0], tz);
     for (let i = start; i <= to && i < times.length; i++) {
@@ -87,7 +87,7 @@ export function timeMarks(
         prev = cur;
     }
     candidates.sort((a, b) => b.weight - a.weight || a.index - b.index);
-    const placed: { x: number; mark: TimeMark }[] = [];
+    const placed: { x: number; mark: AxisTick }[] = [];
     for (const c of candidates) {
         const x = indexToX(c.index);
         if (placed.every((p) => Math.abs(p.x - x) >= minSpacing)) placed.push({ x, mark: c });

@@ -38,11 +38,11 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                     key={profile}
                     datafeed={demoDatafeed}
                     symbol="ETH"
-                    interval="60"
+                    interval="1h"
                     theme={theme}
                     timeZone="UTC"
-                    onReady={({ chart, price }) => {
-                        const bars = aggregateBars(demoMinuteBars('ETH'), '60');
+                    onMount={({ chart, price }) => {
+                        const bars = aggregateBars(demoMinuteBars('ETH'), '1h');
                         const last = bars[bars.length - 1].close;
                         const lower = last * 0.94;
                         const upper = last * 1.05;
@@ -73,7 +73,7 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                             if (series === price && kind === 'data' && price.getData().length) {
                                 off();
                                 setTimeout(() => {
-                                    chart.timeScale.scrollToRealtime(34);
+                                    chart.timeAxis.showLatest(34);
                                     chart.invalidate();
                                 });
                             }

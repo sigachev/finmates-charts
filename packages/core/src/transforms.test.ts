@@ -49,11 +49,11 @@ describe('price-action bars', () => {
     });
 });
 
-import { PriceScale } from './priceScale';
+import { PriceAxis } from './priceAxis';
 
 describe('indexed scale', () => {
     it('shows the base as 100 and converts back', () => {
-        const ps = new PriceScale();
+        const ps = new PriceAxis();
         ps.mode = 'indexed';
         ps.base = 200;
         expect(ps.transform(250)).toBe(125);

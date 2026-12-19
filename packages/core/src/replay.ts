@@ -37,8 +37,8 @@ export class ReplayController extends Emitter<{ change: ReplayState }> {
         while (n < this.all.length && this.all[n].time <= time) n++;
         this.shown = Math.max(1, n);
         this.feed?.freeze(true);
-        this.series.setData(this.all.slice(0, this.shown));
-        this.chart.timeScale.scrollToRealtime(Math.max(6, Math.round(this.chart.timeScale.width / this.chart.timeScale.barSpacing / 3)));
+        this.series.setPoints(this.all.slice(0, this.shown));
+        this.chart.timeAxis.showLatest(Math.max(6, Math.round(this.chart.timeAxis.width / this.chart.timeAxis.pxPerBar / 3)));
         this.chart.invalidate();
         this.set({ active: true, time: this.all[this.shown - 1]?.time ?? null, remaining: this.all.length - this.shown });
     }
@@ -48,7 +48,7 @@ export class ReplayController extends Emitter<{ change: ReplayState }> {
             this.pause();
             return false;
         }
-        this.series.update(this.all[this.shown++]);
+        this.series.pushPoint(this.all[this.shown++]);
         this.set({ time: this.all[this.shown - 1].time, remaining: this.all.length - this.shown });
         if (this.shown >= this.all.length) this.pause();
         return true;
@@ -78,9 +78,9 @@ export class ReplayController extends Emitter<{ change: ReplayState }> {
         this.pause();
         if (!this.state.active) return;
         if (this.feed) this.feed.freeze(false);
-        else this.series.setData(this.all);
+        else this.series.setPoints(this.all);
         this.all = [];
-        this.chart.timeScale.scrollToRealtime();
+        this.chart.timeAxis.showLatest();
         this.chart.invalidate();
         this.set({ active: false, time: null, remaining: 0 });
     }

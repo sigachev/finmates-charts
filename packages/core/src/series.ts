@@ -1,26 +1,26 @@
-import { PriceScale } from './priceScale';
+import { PriceAxis } from './priceAxis';
 import { DEFAULT_BRICK_OPTIONS, autoBoxSize, kagi, lineBreak, pointFigure, rangeBars, renko, type BrickOptions } from './transforms';
-import { OHLC_TYPES, PRICE_ACTION_TYPES, type Bar, type LineStyle, type SeriesType, type Time, type ValuePoint } from './types';
+import { OHLC_TYPES, PRICE_ACTION_TYPES, type Bar, type LineStyle, type SeriesKind, type Time, type ValuePoint } from './types';
 
-export interface SeriesOptions {
+export interface SeriesSettings {
     title: string;
     color: string;
-    upColor: string;
-    downColor: string;
-    wickUpColor?: string;
-    wickDownColor?: string;
-    borderUpColor?: string;
-    borderDownColor?: string;
+    riseColor: string;
+    fallColor: string;
+    wickRiseColor?: string;
+    wickFallColor?: string;
+    borderRiseColor?: string;
+    borderFallColor?: string;
     lineWidth: number;
     lineStyle: LineStyle;
     /** Area fill colours (top of the fill, fading to bottom). */
-    topColor?: string;
-    bottomColor?: string;
-    /** Baseline series: values above use upColor, below downColor. NaN = the first visible bar's value. */
-    baseValue: number;
+    fillTop?: string;
+    fillBottom?: string;
+    /** Baseline series: values above use riseColor, below fallColor. NaN = the first visible bar's value. */
+    basePrice: number;
     visible: boolean;
-    lastValueVisible: boolean;
-    priceLineVisible: boolean;
+    showLastValue: boolean;
+    showPriceLine: boolean;
     /** 'overlay' puts the series on its own scale inside the pane (volume under the price). */
     scale: 'right' | 'overlay';
     overlayMarginTop: number;
@@ -51,10 +51,10 @@ let seq = 0;
 
 export class Series {
     readonly id: string;
-    type: SeriesType;
-    options: SeriesOptions;
+    type: SeriesKind;
+    options: SeriesSettings;
     /** Own scale when options.scale === 'overlay'. */
-    readonly overlayScale = new PriceScale();
+    readonly overlayAxis = new PriceAxis();
 
     /** Set by the chart: called after data or options change. */
     onChange?: (series: Series, change: SeriesChange) => void;
@@ -70,20 +70,20 @@ export class Series {
     private data: SeriesPoint[] = [];
     private byIndex: (SeriesPoint | undefined)[] = [];
 
-    constructor(type: SeriesType, options: Partial<SeriesOptions>, defaults: { up: string; down: string; accent: string }) {
+    constructor(type: SeriesKind, options: Partial<SeriesSettings>, defaults: { up: string; down: string; accent: string }) {
         this.id = `s${++seq}`;
         this.type = type;
         this.options = {
             title: '',
             color: defaults.accent,
-            upColor: defaults.up,
-            downColor: defaults.down,
+            riseColor: defaults.up,
+            fallColor: defaults.down,
             lineWidth: 2,
             lineStyle: 'solid',
-            baseValue: NaN,
+            basePrice: NaN,
             visible: true,
-            lastValueVisible: true,
-            priceLineVisible: false,
+            showLastValue: true,
+            showPriceLine: false,
             scale: 'right',
             overlayMarginTop: 0.8,
             overlayMarginBottom: 0,
@@ -98,7 +98,7 @@ export class Series {
         return OHLC_TYPES.includes(this.type);
     }
 
-    applyOptions(options: Partial<SeriesOptions>): void {
+    configure(options: Partial<SeriesSettings>): void {
         const rebrick = options.brick && this.priceAction;
         Object.assign(this.options, options, options.brick ? { brick: { ...this.options.brick, ...options.brick } } : {});
         this.syncOverlay();
@@ -113,13 +113,13 @@ export class Series {
         return PRICE_ACTION_TYPES.includes(this.type);
     }
 
-    setType(type: SeriesType): void {
+    setType(type: SeriesKind): void {
         this.type = type;
         this.transform(true);
         this.onChange?.(this, { kind: 'data' });
     }
 
-    setData(points: readonly SeriesPoint[]): void {
+    setPoints(points: readonly SeriesPoint[]): void {
         const raw = [...points];
         for (let i = 1; i < raw.length; i++) {
             if (raw[i].time < raw[i - 1].time) {
@@ -134,9 +134,9 @@ export class Series {
 
     /**
      * Replaces every point at or after `from` with `points` (sorted, all at or after `from`). Cheaper than
-     * setData when only the end changed (live indicator values, a re-aggregated last bucket).
+     * setPoints when only the end changed (live indicator values, a re-aggregated last bucket).
      */
-    setTail(from: Time, points: readonly SeriesPoint[]): void {
+    replaceFrom(from: Time, points: readonly SeriesPoint[]): void {
         let i = this.raw.length;
         while (i > 0 && this.raw[i - 1].time >= from) i--;
         this.raw.length = i;
@@ -146,7 +146,7 @@ export class Series {
     }
 
     /** Adds a point or replaces the last one with the same time. Returns true if a new point was added. */
-    update(point: SeriesPoint): boolean {
+    pushPoint(point: SeriesPoint): boolean {
         const last = this.raw[this.raw.length - 1];
         let added = false;
         if (last && last.time === point.time) this.raw[this.raw.length - 1] = point;
@@ -177,7 +177,7 @@ export class Series {
         this.placeFrom(0, indexOf, count, lastTime, interval);
     }
 
-    /** Re-aligns only points with time >= from (after update, append or setTail). */
+    /** Re-aligns only points with time >= from (after update, append or replaceFrom). */
     alignTail(from: Time, indexOf: Map<Time, number>, count: number, lastTime?: Time, interval = 0): void {
         let k = this.byIndex.length;
         while (k > 0 && (!this.byIndex[k - 1] || this.byIndex[k - 1]!.time >= from)) k--;
@@ -231,16 +231,16 @@ export class Series {
             }
         }
         if (this.type === 'histogram' && min > 0) min = 0;
-        if (this.type === 'baseline' && isFinite(this.options.baseValue)) {
-            min = Math.min(min, this.options.baseValue);
-            max = Math.max(max, this.options.baseValue);
+        if (this.type === 'baseline' && isFinite(this.options.basePrice)) {
+            min = Math.min(min, this.options.basePrice);
+            max = Math.max(max, this.options.basePrice);
         }
         return min <= max ? { min, max } : null;
     }
 
     private syncOverlay(): void {
-        this.overlayScale.marginTop = this.options.overlayMarginTop;
-        this.overlayScale.marginBottom = this.options.overlayMarginBottom;
+        this.overlayAxis.marginTop = this.options.overlayMarginTop;
+        this.overlayAxis.marginBottom = this.options.overlayMarginBottom;
     }
 
     /** Updates display data from raw index `i` on. Returns false when a full transform is needed. */
