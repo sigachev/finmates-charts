@@ -15,3 +15,4 @@ export * from './transforms';
 export * from './priceLines';
 export * from './replay';
 export * from './marks';
+export * from './signals';

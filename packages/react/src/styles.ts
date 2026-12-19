@@ -84,9 +84,32 @@ export const CSS = `
 .fmc-swatches button{width:22px;height:22px;border-radius:4px;border:1px solid var(--fmc-border);cursor:pointer;padding:0}
 .fmc-status{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:5;color:var(--fmc-muted);pointer-events:none}
 .fmc-show-sm{display:none}
+.fmc-pane-btns{position:absolute;z-index:3;display:flex;gap:0;transform:translateX(-100%);opacity:0;transition:opacity .12s;background:var(--fmc-panel);border-radius:6px}
+.fmc-plot:hover .fmc-pane-btns,.fmc-pane-btns:focus-within{opacity:1}
+.fmc-pane-btns .fmc-btn{height:20px;min-width:22px;padding:0 2px}
+.fmc-pane-btns .fmc-btn svg{width:14px;height:14px}
+.fmc-signal{left:56px;bottom:72px;flex-direction:column;align-items:stretch;gap:8px;padding:12px;width:320px}
+.fmc-signal-row{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:8px}
+.fmc-signal-row .fmc-input{height:32px}
+.fmc-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:2px;background:var(--fmc-hover);border-radius:8px}
+.fmc-seg button{height:28px;border:0;border-radius:6px;background:transparent;color:var(--fmc-muted);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+.fmc-seg button:focus-visible{outline:2px solid var(--fmc-accent);outline-offset:-2px}
+.fmc-seg button.fmc-on{background:var(--fmc-panel);color:var(--fmc-text);font-weight:600;box-shadow:0 0 0 1px var(--fmc-border)}
+.fmc-seg button.fmc-long{color:var(--fmc-up)}
+.fmc-seg button.fmc-short{color:var(--fmc-down)}
+.fmc-bottom{display:flex;align-items:center;gap:2px;height:32px;padding:0 6px;border-top:1px solid var(--fmc-border);flex:none;overflow-x:auto;scrollbar-width:none}
+.fmc-bottom::-webkit-scrollbar{display:none}
+.fmc-bottom>*{flex-shrink:0}
+.fmc-bottom .fmc-btn{height:24px;min-width:28px;padding:0 6px;font-size:12px}
+.fmc-obj{display:flex;align-items:center;gap:6px;min-height:30px;padding:0 4px 0 8px;border-radius:6px}
+.fmc-obj:hover,.fmc-obj.fmc-on{background:var(--fmc-hover)}
+.fmc-obj>button.fmc-obj-name{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmc-obj svg{width:16px;height:16px;flex:none}
+.fmc-obj .fmc-btn{height:24px;min-width:24px;padding:0 3px}
+.fmc-kbd{display:inline-block;min-width:20px;padding:1px 5px;border:1px solid var(--fmc-border);border-radius:4px;font-size:11px;text-align:center;color:var(--fmc-muted)}
 .fmc-up{color:var(--fmc-up)}
 .fmc-down{color:var(--fmc-down)}
-@media (max-width:640px){.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}}
+@media (max-width:640px){.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}.fmc-signal{position:static;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;flex:none;padding:10px}}
 `;
 
 let injected = false;

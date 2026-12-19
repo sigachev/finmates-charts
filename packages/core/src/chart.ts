@@ -3,7 +3,7 @@ import { Pane, type PaneLayer, type PaneView } from './pane';
 import { formatPrice, formatVolume, niceStep, type PriceAxis } from './priceAxis';
 import { crisp, renderSeries, setLineStyle } from './renderers';
 import { Series, type SeriesChange, type SeriesPoint } from './series';
-import { formatCrosshairTime, timeMarks, type TimeZoneMode } from './timeLabels';
+import { formatCrosshairTime, parts, timeMarks, type TimeZoneMode } from './timeLabels';
 import { TimeAxis } from './timeAxis';
 import { darkTheme, type ChartTheme, type PriceAxisMode, type Time } from './types';
 
@@ -18,6 +18,18 @@ export interface ChartSettings {
     grid: boolean;
     /** Wheel zooms (true) or scrolls (false). */
     wheelZoom: boolean;
+    /** Time left in the current bar, under the last price on the axis. */
+    countdown: boolean;
+    /** Marks the highest and lowest visible prices. */
+    highLow: boolean;
+    /** Dashed lines where a new day starts (intraday charts). */
+    dayBreaks: boolean;
+    /** Large faint text behind the price pane (the symbol, a brand). */
+    watermark: string;
+    /** A "+" next to the price axis at the pointer; a click reports `priceAction` (add an alert, a signal...). */
+    axisPlus: boolean;
+    /** Zooming the time axis zooms the price axis by the same amount, so slopes keep their angle. */
+    lockRatio: boolean;
 }
 
 /** Where the pointer is, in chart terms. Given to interaction handlers (drawing tools). */
@@ -74,6 +86,8 @@ export interface ChartEvents extends Record<string, unknown> {
      */
     seriesData: { series: Series; kind: 'data' | 'update'; from?: Time };
     contextMenu: ChartPointer;
+    /** The "+" next to the price axis was clicked. */
+    priceAction: ChartPointer;
 }
 
 type DragMode =
@@ -84,6 +98,7 @@ type DragMode =
     | { kind: 'handler'; handler: InteractionHandler };
 
 const SEPARATOR_HIT = 4;
+const COLLAPSED_HEIGHT = 24;
 
 export function mountChart(container: HTMLElement, options: Partial<ChartSettings> = {}): Chart {
     return new Chart(container, options);
@@ -104,6 +119,7 @@ export class Chart extends Emitter<ChartEvents> {
     private height = 0;
     private priceAxisWidth = 60;
     private mainSeries: Series | null = null;
+    private maximized: Pane | null = null;
     private indexOf = new Map<Time, number>();
     private handlers: InteractionHandler[] = [];
     private drag: DragMode | null = null;
@@ -119,6 +135,7 @@ export class Chart extends Emitter<ChartEvents> {
     private syncedTime: Time | null = null;
     private lastRange = '';
     private destroyed = false;
+    private clock: ReturnType<typeof setInterval> | null = null;
 
     constructor(container: HTMLElement, options: Partial<ChartSettings>) {
         super();
@@ -131,6 +148,12 @@ export class Chart extends Emitter<ChartEvents> {
             crosshair: 'magnet',
             grid: true,
             wheelZoom: true,
+            countdown: false,
+            highLow: false,
+            dayBreaks: false,
+            watermark: '',
+            axisPlus: false,
+            lockRatio: false,
             ...options,
         };
         this.root = document.createElement('div');
@@ -190,6 +213,27 @@ export class Chart extends Emitter<ChartEvents> {
         this.emit('layoutChange', undefined);
     }
 
+    /** Gives one pane the whole chart (null = back to normal). */
+    maximizePane(pane: Pane | null): void {
+        this.maximized = pane;
+        this.layout();
+        this.emit('layoutChange', undefined);
+        this.invalidate();
+    }
+
+    get maximizedPane(): Pane | null {
+        return this.maximized && this.panes.includes(this.maximized) ? this.maximized : null;
+    }
+
+    /** Folds a pane down to a thin strip, or opens it again. The main pane can't be collapsed. */
+    collapsePane(pane: Pane, collapsed: boolean): void {
+        if (pane === this.mainPane || pane.collapsed === collapsed) return;
+        pane.collapsed = collapsed;
+        this.layout();
+        this.emit('layoutChange', undefined);
+        this.invalidate();
+    }
+
     movePane(pane: Pane, toIndex: number): void {
         const i = this.panes.indexOf(pane);
         if (i <= 0 || toIndex <= 0 || toIndex >= this.panes.length) return;
@@ -223,6 +267,7 @@ export class Chart extends Emitter<ChartEvents> {
     configure(options: Partial<ChartSettings>): void {
         Object.assign(this.options, options);
         if (options.interval !== undefined) this.rebuildTimeline();
+        if (options.countdown !== undefined) this.syncClock();
         this.invalidate();
     }
 
@@ -306,8 +351,26 @@ export class Chart extends Emitter<ChartEvents> {
         this.invalidate();
     }
 
+    /** The countdown needs a redraw every second. */
+    private syncClock(): void {
+        if (this.options.countdown && !this.clock && !this.destroyed) this.clock = setInterval(() => this.invalidate(), 1000);
+        else if (!this.options.countdown && this.clock) {
+            clearInterval(this.clock);
+            this.clock = null;
+        }
+    }
+
+    /** Zooms the time axis; with lockRatio the price axis of the main pane follows. */
+    private zoomTime(factor: number, anchorX: number): void {
+        const ts = this.timeAxis;
+        const before = ts.pxPerBar;
+        ts.zoom(factor, anchorX);
+        if (this.options.lockRatio && ts.pxPerBar !== before) this.mainPane.priceAxis.scaleBy(before / ts.pxPerBar);
+    }
+
     destroy(): void {
         this.destroyed = true;
+        if (this.clock) clearInterval(this.clock);
         cancelAnimationFrame(this.frame);
         cancelAnimationFrame(this.kinetic);
         this.resizeObserver.disconnect();
@@ -341,10 +404,21 @@ export class Chart extends Emitter<ChartEvents> {
         const plotHeight = Math.max(0, this.height - this.options.timeAxisHeight);
         this.priceAxisWidth = this.measureAxisWidth();
         this.timeAxis.width = Math.max(0, this.width - this.priceAxisWidth);
-        const total = this.panes.reduce((s, p) => s + p.weight, 0) || 1;
+        const big = this.maximized && this.panes.includes(this.maximized) ? this.maximized : null;
+        const share = (p: Pane) => (big ? (p === big ? 1 : 0) : p.collapsed ? 0 : p.weight);
+        // Collapsed panes keep a thin strip so their name stays visible and they can be opened again.
+        const strip = big ? 0 : COLLAPSED_HEIGHT;
+        const fixed = this.panes.reduce((s, p) => s + (!big && p.collapsed ? strip : 0), 0);
+        const free = Math.max(0, plotHeight - fixed);
+        const total = this.panes.reduce((s, p) => s + share(p), 0) || 1;
+        const heights = this.panes.map((p) => (!big && p.collapsed ? strip : Math.round((free * share(p)) / total)));
+        // Rounding leftovers go to the last open pane.
+        let last = -1;
+        this.panes.forEach((p, i) => share(p) > 0 && (last = i));
+        if (last >= 0) heights[last] += plotHeight - heights.reduce((a, b) => a + b, 0);
         let y = 0;
         this.panes.forEach((p, i) => {
-            const h = i === this.panes.length - 1 ? plotHeight - y : Math.round((plotHeight * p.weight) / total);
+            const h = heights[i];
             p.top = y;
             p.height = Math.max(0, h);
             p.priceAxis.top = y;
@@ -568,6 +642,8 @@ export class Chart extends Emitter<ChartEvents> {
         const { to } = this.drawRange();
 
         for (const pane of this.panes) {
+            // Hidden (another pane is maximized) or folded to a strip: nothing to draw.
+            if (pane.height <= COLLAPSED_HEIGHT) continue;
             const v = this.view(pane, ctx, from, to);
             ctx.save();
             ctx.beginPath();
@@ -589,11 +665,14 @@ export class Chart extends Emitter<ChartEvents> {
                 }
                 ctx.stroke();
             }
+            if (pane === this.mainPane && this.options.watermark) this.drawWatermark(pane);
+            if (this.options.dayBreaks) this.drawDayBreaks(pane, from, to);
             for (const p of pane.layers) if (p.depth === 'under') this.safeDraw(p, v);
             for (const s of pane.series) {
                 if (s.options.showPriceLine) this.drawPriceLine(s, v);
                 renderSeries(s, v);
             }
+            if (this.options.highLow && this.mainSeries && pane.series.includes(this.mainSeries)) this.drawHighLow(this.mainSeries, v);
             for (const p of pane.layers) if (p.depth !== 'under') this.safeDraw(p, v);
             ctx.restore();
         }
@@ -633,6 +712,108 @@ export class Chart extends Emitter<ChartEvents> {
         this.checkRange();
     }
 
+    private drawWatermark(pane: Pane): void {
+        const ctx = this.bctx;
+        const t = this.options.theme;
+        const text = this.options.watermark;
+        let size = Math.min(pane.height / 3.5, 96);
+        ctx.save();
+        ctx.font = `700 ${size}px ${t.fontFamily}`;
+        const w = ctx.measureText(text).width;
+        const room = this.timeAxis.width * 0.8;
+        if (w > room) {
+            size *= room / w;
+            ctx.font = `700 ${size}px ${t.fontFamily}`;
+        }
+        ctx.fillStyle = t.text;
+        ctx.globalAlpha = 0.06;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, this.timeAxis.width / 2, pane.top + pane.height / 2);
+        ctx.restore();
+    }
+
+    /** Dashed vertical lines at the first bar of each day, when days are wide enough to tell apart. */
+    private drawDayBreaks(pane: Pane, from: number, to: number): void {
+        const ts = this.timeAxis;
+        const interval = ts.intervalSeconds;
+        if (interval >= 86400 || (86400 / interval) * ts.pxPerBar < 48) return;
+        const times = ts.getTimes();
+        const ctx = this.bctx;
+        ctx.save();
+        ctx.strokeStyle = this.options.theme.border;
+        setLineStyle(ctx, 'dashed', 1);
+        ctx.beginPath();
+        let prev = from > 0 ? parts(times[from - 1], this.options.timeZone).d : -1;
+        for (let i = from; i <= to && i < times.length; i++) {
+            const d = parts(times[i], this.options.timeZone).d;
+            if (prev !== -1 && d !== prev) {
+                const x = crisp(ts.indexToX(i) - ts.pxPerBar / 2, this.dpr);
+                ctx.moveTo(x, pane.top);
+                ctx.lineTo(x, pane.top + pane.height);
+            }
+            prev = d;
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    /** Labels at the highest high and lowest low on screen. */
+    private drawHighLow(s: Series, v: PaneView): void {
+        let hi = -Infinity;
+        let lo = Infinity;
+        let hiAt = -1;
+        let loAt = -1;
+        const last = Math.min(v.to, this.timeAxis.lastIndex);
+        for (let i = v.from; i <= last; i++) {
+            const p = s.at(i);
+            if (!p) continue;
+            const h = 'high' in p ? p.high : p.value;
+            const l = 'low' in p ? p.low : p.value;
+            if (h > hi) { hi = h; hiAt = i; }
+            if (l < lo) { lo = l; loAt = i; }
+        }
+        if (hiAt < 0 || hiAt === loAt && hi === lo) return;
+        const { ctx, ps, theme } = v;
+        ctx.save();
+        ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
+        ctx.fillStyle = theme.textMuted;
+        ctx.strokeStyle = theme.textMuted;
+        ctx.lineWidth = 1;
+        ctx.textBaseline = 'middle';
+        for (const [price, at, up] of [[hi, hiAt, true], [lo, loAt, false]] as const) {
+            const x = this.timeAxis.indexToX(at);
+            const y = ps.priceToY(price * s.scaleFactor);
+            // The label goes to the side with more room; it sits just outside the bar.
+            const right = x < v.width - 110;
+            const dy = (ps.invert ? !up : up) ? -9 : 9;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + (right ? 14 : -14), y + dy);
+            ctx.stroke();
+            ctx.textAlign = right ? 'left' : 'right';
+            ctx.fillText(`${up ? 'High' : 'Low'} ${formatPrice(price, s.options.precision)}`, x + (right ? 18 : -18), y + dy);
+        }
+        ctx.restore();
+    }
+
+    /** "04:12" left in the current bar; empty when the bar is already over or bars don't follow time. */
+    private countdownText(s: Series): string {
+        if (s.priceAction) return '';
+        const data = s.getData();
+        const last = data[data.length - 1];
+        if (!last) return '';
+        const left = Math.floor(last.time + this.timeAxis.intervalSeconds - Date.now() / 1000);
+        if (left <= 0 || left > this.timeAxis.intervalSeconds) return '';
+        const d = Math.floor(left / 86400);
+        const h = Math.floor((left % 86400) / 3600);
+        const m = Math.floor((left % 3600) / 60);
+        const sec = left % 60;
+        const two = (n: number) => String(n).padStart(2, '0');
+        if (d) return `${d}d ${h}h`;
+        return h ? `${h}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`;
+    }
+
     private safeDraw(p: PaneLayer, v: PaneView): void {
         try {
             p.draw(v);
@@ -664,6 +845,7 @@ export class Chart extends Emitter<ChartEvents> {
     }
 
     private drawPriceAxis(pane: Pane, from: number, to: number): void {
+        if (pane.height <= COLLAPSED_HEIGHT) return;
         const ctx = this.bctx;
         const t = this.options.theme;
         const ps = pane.priceAxis;
@@ -693,6 +875,10 @@ export class Chart extends Emitter<ChartEvents> {
                 ? formatVolume(value)
                 : scale === ps ? ps.format(value, s.options.precision) : formatPrice(value, s.options.precision);
             labels.push({ y: scale.priceToY(value), text, bg: this.seriesColor(s, last), fg: '#ffffff' });
+            if (this.options.countdown && s === this.mainSeries) {
+                const left = this.countdownText(s);
+                if (left) labels.push({ y: scale.priceToY(value) + 0.01, text: left, bg: this.seriesColor(s, last), fg: '#ffffff' });
+            }
         }
         const view = this.view(pane, ctx, from, to);
         for (const prim of pane.layers) {
@@ -733,6 +919,7 @@ export class Chart extends Emitter<ChartEvents> {
         ctx.textBaseline = 'middle';
         const { from, to } = this.drawRange();
         for (const pane of this.panes) {
+            if (pane.height <= COLLAPSED_HEIGHT) continue;
             const v = this.view(pane, ctx, from, to);
             ctx.save();
             ctx.beginPath();
@@ -796,24 +983,7 @@ export class Chart extends Emitter<ChartEvents> {
         const pane = this.paneAt(c.y);
         const index = ts.xToNearestIndex(c.x);
         const x = crisp(ts.indexToX(index), this.dpr);
-        let y = c.y;
-        if (this.options.crosshair === 'magnet' && pane) {
-            const s = pane.series.find((ss) => ss.options.visible && ss.options.scale === 'right');
-            const p = s?.at(index);
-            if (p) {
-                const candidates = 'high' in p ? [p.open, p.high, p.low, p.close] : [p.value];
-                let best = y;
-                let dist = Infinity;
-                for (const v of candidates) {
-                    const yy = pane.priceAxis.priceToY(v);
-                    if (Math.abs(yy - c.y) < dist) {
-                        dist = Math.abs(yy - c.y);
-                        best = yy;
-                    }
-                }
-                if (dist < 30) y = best;
-            }
-        }
+        const y = pane ? this.snappedY(c, pane) : c.y;
         const cy = crisp(y, this.dpr);
         ctx.strokeStyle = t.crosshair;
         setLineStyle(ctx, 'dashed', 1);
@@ -831,6 +1001,22 @@ export class Chart extends Emitter<ChartEvents> {
         if (pane) {
             const price = pane.priceAxis.yToPrice(y);
             this.axisLabel(ctx, ts.width, y, pane.priceAxis.format(price, this.axisPrecision(pane)), t.labelBackground, t.labelText, pane.top, pane.top + pane.height);
+            if (this.options.axisPlus && pane === this.mainPane && !this.drag) {
+                const size = t.fontSize + 8;
+                const bx = ts.width - size - 1;
+                const by = Math.max(pane.top, Math.min(pane.top + pane.height - size, y - size / 2));
+                ctx.fillStyle = c.x >= bx ? t.accent : t.labelBackground;
+                roundRect(ctx, bx, by, size, size, 3);
+                ctx.fill();
+                ctx.strokeStyle = t.labelText;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(bx + size / 2 - 4, by + size / 2);
+                ctx.lineTo(bx + size / 2 + 4, by + size / 2);
+                ctx.moveTo(bx + size / 2, by + size / 2 - 4);
+                ctx.lineTo(bx + size / 2, by + size / 2 + 4);
+                ctx.stroke();
+            }
         }
         if (ts.count) {
             const label = formatCrosshairTime(ts.timeOfIndex(index), ts.intervalSeconds, this.options.timeZone);
@@ -843,6 +1029,25 @@ export class Chart extends Emitter<ChartEvents> {
             ctx.textAlign = 'center';
             ctx.fillText(label, lx + w / 2, plotH + this.options.timeAxisHeight / 2);
         }
+    }
+
+    /** The crosshair's y: with the magnet it sticks to the nearest open, high, low or close within 30 px. */
+    private snappedY(c: { x: number; y: number }, pane: Pane): number {
+        if (this.options.crosshair !== 'magnet') return c.y;
+        const index = this.timeAxis.xToNearestIndex(c.x);
+        const s = pane.series.find((ss) => ss.options.visible && ss.options.scale === 'right');
+        const p = s?.at(index);
+        if (!p) return c.y;
+        let best = c.y;
+        let dist = Infinity;
+        for (const v of 'high' in p ? [p.open, p.high, p.low, p.close] : [p.value]) {
+            const yy = pane.priceAxis.priceToY(v);
+            if (Math.abs(yy - c.y) < dist) {
+                dist = Math.abs(yy - c.y);
+                best = yy;
+            }
+        }
+        return dist < 30 ? best : c.y;
     }
 
     private checkRange(): void {
@@ -932,6 +1137,10 @@ export class Chart extends Emitter<ChartEvents> {
         const p = this.pointerFor(e);
         const region = this.region(p.x, p.y);
         if (region === 'plot') {
+            if (this.overPlus(p) && e.button === 0) {
+                this.emit('priceAction', { ...p, price: this.crosshairPrice() ?? p.price });
+                return;
+            }
             for (const h of this.handlers) {
                 if (h.pointerDown?.(p)) {
                     this.drag = { kind: 'handler', handler: h };
@@ -958,7 +1167,7 @@ export class Chart extends Emitter<ChartEvents> {
         if (this.pinch && this.pointers.size === 2) {
             const [a, b] = [...this.pointers.values()];
             const dist = Math.hypot(a.x - b.x, a.y - b.y);
-            if (this.pinch.dist > 0) this.timeAxis.zoom(dist / this.pinch.dist, this.pinch.mid);
+            if (this.pinch.dist > 0) this.zoomTime(dist / this.pinch.dist, this.pinch.mid);
             this.pinch.dist = dist;
             this.invalidate();
             return;
@@ -984,7 +1193,7 @@ export class Chart extends Emitter<ChartEvents> {
             d.lastY = p.y;
             this.invalidate();
         } else if (d?.kind === 'timeAxis') {
-            this.timeAxis.zoom(Math.exp(-(p.x - d.lastX) * 0.006), this.timeAxis.width);
+            this.zoomTime(Math.exp(-(p.x - d.lastX) * 0.006), this.timeAxis.width);
             d.lastX = p.x;
             this.invalidate();
         } else if (d?.kind === 'resize') {
@@ -1006,8 +1215,22 @@ export class Chart extends Emitter<ChartEvents> {
         this.emitCrosshair();
     }
 
+    /** Whether the pointer is on the "+" strip next to the price axis. */
+    private overPlus(p: ChartPointer): boolean {
+        return this.options.axisPlus && p.pane === this.mainPane && this.crosshair !== null && p.x >= this.timeAxis.width - (this.options.theme.fontSize + 9) && p.x < this.timeAxis.width;
+    }
+
+    /** Price at the crosshair line (after the magnet), in the main pane. */
+    private crosshairPrice(): number | null {
+        const c = this.crosshair;
+        const pane = c ? this.paneAt(c.y) : null;
+        if (!c || !pane) return null;
+        return pane.priceAxis.yToPrice(this.snappedY(c, pane));
+    }
+
     private cursorFor(p: ChartPointer): string {
         const region = this.region(p.x, p.y);
+        if (region === 'plot' && this.overPlus(p)) return 'pointer';
         if (region === 'priceAxis') return 'ns-resize';
         if (region === 'timeAxis') return 'ew-resize';
         if (region === 'separator') return 'row-resize';
@@ -1078,7 +1301,7 @@ export class Chart extends Emitter<ChartEvents> {
         } else if (Math.abs(dx) > Math.abs(dy) || (e.shiftKey && !e.ctrlKey)) {
             this.timeAxis.pan(-(Math.abs(dx) > Math.abs(dy) ? dx : dy));
         } else if (this.options.wheelZoom || e.ctrlKey) {
-            this.timeAxis.zoom(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)), Math.min(p.x, this.timeAxis.width));
+            this.zoomTime(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)), Math.min(p.x, this.timeAxis.width));
         } else {
             this.timeAxis.pan(-dy);
         }
@@ -1110,8 +1333,8 @@ export class Chart extends Emitter<ChartEvents> {
         switch (e.key) {
             case 'ArrowLeft': ts.pan(step); break;
             case 'ArrowRight': ts.pan(-step); break;
-            case 'ArrowUp': case '+': case '=': ts.zoom(1.15, ts.width); break;
-            case 'ArrowDown': case '-': ts.zoom(1 / 1.15, ts.width); break;
+            case 'ArrowUp': case '+': case '=': this.zoomTime(1.15, ts.width); break;
+            case 'ArrowDown': case '-': this.zoomTime(1 / 1.15, ts.width); break;
             case 'Home': ts.showAll(); break;
             case 'End': ts.showLatest(); break;
             default: return;

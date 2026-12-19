@@ -1,15 +1,16 @@
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
-import type { PriceLine } from '@finmates/charts-core';
+import type { PriceLine, TradeSignal } from '@finmates/charts-core';
 import { FinmatesChart, FinmatesMultiChart, Sparkline, localLayoutStore, type ChartState } from '@finmates/charts-react';
 
 const layouts = localLayoutStore();
+import { TOOLS } from '@finmates/charts-drawings';
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
 import { runBench } from './bench';
 
-Object.assign(window, { runBench });
+Object.assign(window, { runBench, fmToolTypes: TOOLS.map((t) => t.type), fmToolPoints: TOOLS.map((t) => (isFinite(t.points) ? t.points : 5)) });
 
 const SAVED = 'finmates-charts-playground';
 
@@ -31,6 +32,16 @@ function App() {
         { id: 'p1', kind: 'position', price: 37900, title: 'Long', quantity: '0.40', text: '+$412.30', pnl: 412.3 },
     ]);
     useEffect(() => void Object.assign(window, { priceLines: lines }), [lines]);
+    // ?signals shows a signal of your own and one from someone you follow; without it, place one by hand.
+    const [signals, setSignals] = useState<TradeSignal[]>(
+        params.has('signals')
+            ? [
+                  { id: 's1', side: 'long', entry: 39400, target: 41200, stop: 38600, label: 'Your signal', editable: true, cancellable: true },
+                  { id: 's2', side: 'short', entry: 40900, target: 39900, stop: 41500, label: '@alice', muted: true },
+              ]
+            : [],
+    );
+    useEffect(() => void Object.assign(window, { signals }), [signals]);
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
@@ -76,6 +87,12 @@ function App() {
                     priceLines={symbol === 'BTC' ? lines : []}
                     onPriceLineMove={(l, price) => setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, price: Math.round(price * 100) / 100 } : x)))}
                     onPriceLineCancel={(l) => setLines((ls) => ls.filter((x) => x.id !== l.id))}
+                    signals={symbol === 'BTC' ? signals : []}
+                    onSignalChange={(sig, next) => setSignals((all) => all.map((x) => (x.id === sig.id ? next : x)))}
+                    onSignalCancel={(sig) => setSignals((all) => all.filter((x) => x.id !== sig.id))}
+                    onCreateSignal={(sig) => setSignals((all) => [...all, { ...sig, id: `s${Date.now()}`, label: 'Your signal', editable: true, cancellable: true }])}
+                    signalActionLabel="Publish signal"
+                    onShare={({ picture }) => picture && window.open(URL.createObjectURL(picture), '_blank')}
                     onCreateAlert={(price) => setLines((ls) => [...ls, { id: `a${Date.now()}`, kind: 'alert', price, title: 'Alert', draggable: true, cancellable: true }])}
                     style={{ borderRadius: 8, border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)'}` }}
                 />

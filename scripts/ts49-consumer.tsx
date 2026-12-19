@@ -1,5 +1,5 @@
-import { mountChart, type Datafeed } from '@finmates/charts-core';
-import { IndicatorManager } from '@finmates/charts-indicators';
+import { mountChart, SignalLevels, draftSignal, type Datafeed, type TradeSignal } from '@finmates/charts-core';
+import { IndicatorManager, registerIndicator } from '@finmates/charts-indicators';
 import { DrawingManager } from '@finmates/charts-drawings';
 import { RangeBand } from '@finmates/charts-crypto';
 import { FinmatesChart, Sparkline, migrateChartState } from '@finmates/charts-react';
@@ -10,5 +10,9 @@ new IndicatorManager(chart, s).add('rsi');
 new DrawingManager(chart).setTool('trendLine');
 new RangeBand(chart, { lower: 1, upper: 2 });
 migrateChartState({});
-export const a = <FinmatesChart datafeed={feed} symbol="BTC" />;
+const sig: TradeSignal = draftSignal(100, 'short');
+new SignalLevels(chart).setSignals([sig]);
+registerIndicator({ id: 'mid', name: 'Midpoint', shortName: 'MID', category: 'Other', overlay: true, inputs: [], plots: [], compute: () => ({}) });
+chart.collapsePane(chart.mainPane, false);
+export const a = <FinmatesChart datafeed={feed} symbol="BTC" signals={[sig]} onCreateSignal={(x) => void x.entry} />;
 export const b = <Sparkline data={[1, 2, 3]} />;

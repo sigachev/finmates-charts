@@ -30,6 +30,8 @@ export class Pane {
     readonly series: Series[] = [];
     readonly layers: PaneLayer[] = [];
     weight: number;
+    /** Folded down to a thin strip (set with chart.collapsePane). */
+    collapsed = false;
     /** Set by the chart from the layout. */
     top = 0;
     height = 0;

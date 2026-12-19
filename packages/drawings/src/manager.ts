@@ -1,6 +1,6 @@
 import { Emitter, UndoStack, formatPrice, type Chart, type ChartPointer, type Pane, type PaneLayer, type PaneView, type Time } from '@finmates/charts-core';
 import { TOOL_BY_TYPE } from './tools';
-import type { Anchor, DrawContext, Drawing, DrawingStyle, Pt, ToolDef } from './types';
+import type { Anchor, DrawContext, Drawing, DrawingStyle, Pt, ToolBar, ToolDef } from './types';
 
 const HIT = 6;
 const HANDLE = 5;
@@ -305,7 +305,28 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             formatDuration,
             xOfTime: (t: Time) => this.chart.timeToX(t),
             yOfPrice: (p) => v.ps.priceToY(p),
+            bars: (from, to) => this.barsIn(from, to),
         };
+    }
+
+    /** Bars of the main series between two times (binary search, so tools can ask on every frame). */
+    private barsIn(from: Time, to: Time): ToolBar[] {
+        const data = this.chart.getMainSeries()?.getData() ?? [];
+        let lo = 0;
+        let hi = data.length;
+        while (lo < hi) {
+            const m = (lo + hi) >> 1;
+            if (data[m].time < from) lo = m + 1;
+            else hi = m;
+        }
+        const out: ToolBar[] = [];
+        for (let i = lo; i < data.length && data[i].time <= to; i++) {
+            const b = data[i] as { time: Time; open?: number; high?: number; low?: number; close?: number; value?: number; volume?: number };
+            const close = b.close ?? b.value;
+            if (close === undefined) continue;
+            out.push({ time: b.time, open: b.open ?? close, high: b.high ?? close, low: b.low ?? close, close, volume: b.volume ?? 0 });
+        }
+        return out;
     }
 
     private drawOne(d: Drawing, v: PaneView, selected: boolean): void {
@@ -409,6 +430,22 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             this.syncPrimitives();
             this.chart.invalidate();
         }
+    }
+
+    /** Ends a drawing with any number of points (polyline, path): double-click or Enter. */
+    private finishOpen(): boolean {
+        const d = this.placing;
+        if (!d || TOOL_BY_TYPE[d.type]?.points !== Infinity) return false;
+        // The last point follows the pointer, and a double-click adds the same spot twice.
+        const pts = d.points.filter((a, i) => i === 0 || a.time !== d.points[i - 1].time || a.price !== d.points[i - 1].price);
+        if (pts.length < 2) {
+            this.cancelPlacing();
+            return true;
+        }
+        d.points = pts;
+        this.drag = null;
+        this.finish(d, structuredClone(this.drawings));
+        return true;
     }
 
     private finish(d: Drawing, before: Drawing[]): void {
@@ -570,7 +607,10 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     }
 
     private onDoubleClick(p: ChartPointer): boolean {
-        if (this.placing) return true;
+        if (this.placing) {
+            this.finishOpen();
+            return true;
+        }
         const hit = this.drawingAt(p);
         if (!hit) return false;
         this.select(hit.drawing.id);
@@ -592,6 +632,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             }
             return false;
         }
+        if (e.key === 'Enter' && this.placing) return this.finishOpen();
         if ((e.key === 'Delete' || e.key === 'Backspace') && this.selectedId) {
             this.remove(this.selectedId);
             return true;

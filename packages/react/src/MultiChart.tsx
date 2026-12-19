@@ -4,7 +4,7 @@ import { FinmatesChart, type FinmatesChartProps } from './FinmatesChart';
 import type { ChartState } from './state';
 import { injectCss, themeVars } from './styles';
 
-export type MultiLayout = '1' | '2h' | '2v' | '3' | '4';
+export type MultiLayout = '1' | '2h' | '2v' | '3' | '4' | '6' | '8';
 
 export interface SyncOptions {
     symbol: boolean;
@@ -29,18 +29,20 @@ export interface FinmatesMultiChartProps extends Omit<FinmatesChartProps, 'initi
     onStateChange?: (state: MultiChartState) => void;
 }
 
-const COUNT: Record<MultiLayout, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4 };
+const COUNT: Record<MultiLayout, number> = { '1': 1, '2h': 2, '2v': 2, '3': 3, '4': 4, '6': 6, '8': 8 };
 const GRID: Record<MultiLayout, CSSProperties> = {
     '1': { gridTemplate: '1fr / 1fr' },
     '2h': { gridTemplate: '1fr / 1fr 1fr' },
     '2v': { gridTemplate: '1fr 1fr / 1fr' },
     '3': { gridTemplate: '1fr 1fr / 2fr 1fr', gridTemplateAreas: '"a b" "a c"' },
     '4': { gridTemplate: '1fr 1fr / 1fr 1fr' },
+    '6': { gridTemplate: '1fr 1fr / 1fr 1fr 1fr' },
+    '8': { gridTemplate: '1fr 1fr / 1fr 1fr 1fr 1fr' },
 };
 const AREAS = ['a', 'b', 'c', 'd'];
 
 const LayoutIcon = ({ layout }: { layout: MultiLayout }) => {
-    const r = { '1': ['M4 5h16v14H4z'], '2h': ['M4 5h7v14H4z', 'M13 5h7v14h-7z'], '2v': ['M4 5h16v6H4z', 'M4 13h16v6H4z'], '3': ['M4 5h9v14H4z', 'M15 5h5v6h-5z', 'M15 13h5v6h-5z'], '4': ['M4 5h7v6H4z', 'M13 5h7v6h-7z', 'M4 13h7v6H4z', 'M13 13h7v6h-7z'] }[layout];
+    const r = { '1': ['M4 5h16v14H4z'], '2h': ['M4 5h7v14H4z', 'M13 5h7v14h-7z'], '2v': ['M4 5h16v6H4z', 'M4 13h16v6H4z'], '3': ['M4 5h9v14H4z', 'M15 5h5v6h-5z', 'M15 13h5v6h-5z'], '4': ['M4 5h7v6H4z', 'M13 5h7v6h-7z', 'M4 13h7v6H4z', 'M13 13h7v6h-7z'], '6': ['M3 5h18v14H3z', 'M3 12h18', 'M9 5v14', 'M15 5v14'], '8': ['M3 5h18v14H3z', 'M3 12h18', 'M7.5 5v14', 'M12 5v14', 'M16.5 5v14'] }[layout];
     return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
             {r.map((d) => (
@@ -66,12 +68,12 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
         interval: initialState?.charts?.[0]?.interval ?? props.interval ?? '1h',
     });
     const [own, setOwn] = useState(() =>
-        [0, 1, 2, 3].map((i) => ({
+        [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({
             symbol: initialState?.charts?.[i]?.symbol ?? symbols[Math.min(i, symbols.length - 1)],
             interval: initialState?.charts?.[i]?.interval ?? props.interval ?? '1h',
         })),
     );
-    const charts = useRef<(Chart | null)[]>([null, null, null, null]);
+    const charts = useRef<(Chart | null)[]>(new Array(8).fill(null));
     const states = useRef<Partial<ChartState>[]>(initialState?.charts ?? []);
     const syncing = useRef(false);
     const [ready, setReady] = useState(0);
@@ -79,7 +81,7 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
     const count = COUNT[layout];
 
     const report = useCallback(() => {
-        onStateChange?.({ layout, sync, charts: states.current.slice(0, 4) });
+        onStateChange?.({ layout, sync, charts: states.current.slice(0, 8) });
     }, [layout, sync, onStateChange]);
     useEffect(report, [report]);
 
@@ -158,6 +160,7 @@ export function FinmatesMultiChart(props: FinmatesMultiChartProps) {
                             interval={intervalOf(i)}
                             initialState={states.current[i]}
                             drawingToolbar={chartProps.drawingToolbar ?? count <= 2}
+                            rangeBar={chartProps.rangeBar ?? count <= 4}
                             onSymbolChange={(s) => setFor(i, { symbol: s })}
                             onIntervalChange={(r) => setFor(i, { interval: r })}
                             onStateChange={(s) => {

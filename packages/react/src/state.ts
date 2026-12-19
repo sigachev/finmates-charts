@@ -19,7 +19,27 @@ export interface ChartState {
     indicators: IndicatorState[];
     /** Drawings by symbol: each symbol keeps its own lines and shapes. */
     drawings: Record<string, Drawing[]>;
+    /** What else is shown on the chart. */
+    display?: DisplayOptions;
 }
+
+/** Optional extras on the chart, all off by default. */
+export interface DisplayOptions {
+    /** Price axis upside down (higher prices at the bottom). */
+    invert?: boolean;
+    /** Zooming in time zooms the price by the same amount, so slopes keep their angle. */
+    lockRatio?: boolean;
+    /** Time left until the current bar closes, under the last price. */
+    countdown?: boolean;
+    /** Labels at the highest and lowest price on screen. */
+    highLow?: boolean;
+    /** A dashed line where each day starts (intraday charts). */
+    dayBreaks?: boolean;
+    /** The symbol in large faint letters behind the chart. */
+    watermark?: boolean;
+}
+
+export const DISPLAY_KEYS: (keyof DisplayOptions)[] = ['invert', 'lockRatio', 'countdown', 'highLow', 'dayBreaks', 'watermark'];
 
 const TYPES: readonly string[] = [
     'candles', 'hollowCandles', 'bars', 'heikinAshi', 'volumeCandles', 'line', 'lineMarkers', 'stepLine', 'area', 'hlcArea',
@@ -57,6 +77,10 @@ export function migrateChartState(raw: unknown): Partial<ChartState> | undefined
     } else if (isObj(raw.drawings)) {
         out.drawings = {};
         for (const [k, v] of Object.entries(raw.drawings)) if (Array.isArray(v)) out.drawings[k] = v.filter(okDrawing);
+    }
+    if (isObj(raw.display)) {
+        out.display = {};
+        for (const k of DISPLAY_KEYS) if (typeof raw.display[k] === 'boolean') out.display[k] = raw.display[k] as boolean;
     }
     return out;
 }

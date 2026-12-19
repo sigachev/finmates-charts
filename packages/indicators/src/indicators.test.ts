@@ -107,3 +107,30 @@ describe('highest and lowest', () => {
         }
     });
 });
+
+describe('your own indicators', () => {
+    it('adds one to the catalog, replaces it by id and removes it', async () => {
+        const { INDICATORS, INDICATOR_BY_ID, registerIndicator, unregisterIndicator } = await import('./catalog');
+        const before = INDICATORS.length;
+        const def = {
+            id: 'midpoint',
+            name: 'Midpoint',
+            shortName: 'MID',
+            category: 'Other' as const,
+            overlay: true,
+            inputs: [],
+            plots: [{ id: 'mid', title: 'Mid', kind: 'line' as const, color: '#888' }],
+            compute: (bars: { high: number; low: number }[]) => ({ mid: bars.map((b) => (b.high + b.low) / 2) }),
+        };
+        registerIndicator(def as never);
+        expect(INDICATORS.length).toBe(before + 1);
+        expect(INDICATOR_BY_ID.midpoint.name).toBe('Midpoint');
+        registerIndicator({ ...def, name: 'Middle' } as never);
+        expect(INDICATORS.length).toBe(before + 1);
+        expect(INDICATOR_BY_ID.midpoint.name).toBe('Middle');
+        unregisterIndicator('midpoint');
+        expect(INDICATORS.length).toBe(before);
+        expect(INDICATOR_BY_ID.midpoint).toBeUndefined();
+        expect(() => registerIndicator({ id: '', name: 'x' } as never)).toThrow();
+    });
+});

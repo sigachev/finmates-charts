@@ -727,3 +727,22 @@ export const INDICATORS: IndicatorDefinition[] = [
 ];
 
 export const INDICATOR_BY_ID: Record<string, IndicatorDefinition> = Object.fromEntries(INDICATORS.map((d) => [d.id, d]));
+
+/**
+ * Adds your own indicator to the catalog (or replaces one with the same id). It then shows in the indicator
+ * picker, can be added with `indicators.add(id)` and is saved and restored like the built-in ones.
+ */
+export function registerIndicator(def: IndicatorDefinition): void {
+    if (!def.id || !def.name || typeof def.compute !== 'function') throw new Error('An indicator needs an id, a name and a compute function');
+    const i = INDICATORS.findIndex((d) => d.id === def.id);
+    if (i >= 0) INDICATORS[i] = def;
+    else INDICATORS.push(def);
+    INDICATOR_BY_ID[def.id] = def;
+}
+
+/** Removes an indicator added with registerIndicator. */
+export function unregisterIndicator(id: string): void {
+    const i = INDICATORS.findIndex((d) => d.id === id);
+    if (i >= 0) INDICATORS.splice(i, 1);
+    delete INDICATOR_BY_ID[id];
+}

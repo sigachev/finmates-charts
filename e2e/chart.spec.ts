@@ -197,6 +197,223 @@ test.describe('chart page', () => {
     });
 });
 
+test.describe('signals placed by hand', () => {
+    const signals = (page: Page) => page.evaluate(() => (window as any).signals as { id: string; side: string; entry: number; target?: number; stop?: number }[]);
+    const priceY = (page: Page, price: number) =>
+        page.evaluate((p) => {
+            const { chart } = (window as any).fm;
+            const r = chart.element.getBoundingClientRect();
+            return { x: r.left + chart.timeAxis.width * 0.7, y: r.top + chart.mainPane.priceAxis.priceToY(p) };
+        }, price);
+
+    test('toolbar: place, drag the target, switch to short and back, publish, then drag the saved one', async ({ page }) => {
+        const errors = await open(page);
+        await page.getByRole('button', { name: /New signal/ }).click();
+        const form = page.getByRole('form', { name: 'New signal' });
+        await expect(form).toBeVisible();
+        const entry = Number(await page.getByLabel('Entry price').inputValue());
+        const target = Number(await page.getByLabel('Target price').inputValue());
+        const stop = Number(await page.getByLabel('Stop price').inputValue());
+        expect(target).toBeGreaterThan(entry);
+        expect(stop).toBeLessThan(entry);
+        // Drag the target line up: the box follows.
+        const t = await priceY(page, target);
+        await page.mouse.move(t.x, t.y);
+        await page.mouse.down();
+        await page.mouse.move(t.x, t.y - 30, { steps: 5 });
+        await page.mouse.up();
+        await expect.poll(async () => Number(await page.getByLabel('Target price').inputValue())).toBeGreaterThan(target);
+        // Short mirrors target and stop around the entry.
+        await page.getByRole('radio', { name: /Short/ }).click();
+        await expect.poll(async () => Number(await page.getByLabel('Target price').inputValue())).toBeLessThan(entry);
+        await expect.poll(async () => Number(await page.getByLabel('Stop price').inputValue())).toBeGreaterThan(entry);
+        await page.getByRole('radio', { name: /Long/ }).click();
+        // Typing a price moves the line.
+        await page.getByLabel('Stop price').fill(String(Math.round(entry * 0.97)));
+        await page.getByRole('button', { name: 'Publish signal' }).click();
+        await expect(form).toHaveCount(0);
+        const saved = await signals(page);
+        expect(saved).toHaveLength(1);
+        expect(saved[0]).toMatchObject({ side: 'long', entry, stop: Math.round(entry * 0.97) });
+        expect(saved[0].target!).toBeGreaterThan(target);
+        // The saved signal's stop can be dragged; the app gets the new price.
+        const s = await priceY(page, saved[0].stop!);
+        await page.mouse.move(s.x, s.y);
+        await page.mouse.down();
+        await page.mouse.move(s.x, s.y + 20, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(async () => (await signals(page))[0].stop!).toBeLessThan(saved[0].stop!);
+        expect(errors).toEqual([]);
+    });
+
+    test('the + on the price axis offers a signal or an alert at that price; Alt+S starts one; Esc cancels', async ({ page }) => {
+        const errors = await open(page);
+        const spot = await page.evaluate(() => {
+            const { chart } = (window as any).fm;
+            const r = chart.element.getBoundingClientRect();
+            return { x: r.left + chart.timeAxis.width, y: r.top + 110, hover: r.left + 300 };
+        });
+        await page.mouse.move(spot.hover, spot.y);
+        await page.mouse.click(spot.x - 9, spot.y);
+        const item = page.locator('.fmc-pop .fmc-item', { hasText: 'New signal at' });
+        await expect(item).toBeVisible();
+        await expect(page.locator('.fmc-pop .fmc-item', { hasText: 'Add alert at' })).toBeVisible();
+        const price = await page.evaluate((y) => {
+            const { chart } = (window as any).fm;
+            return chart.mainPane.priceAxis.yToPrice(y - chart.element.getBoundingClientRect().top);
+        }, spot.y);
+        await item.click();
+        const entry = Number(await page.getByLabel('Entry price').inputValue());
+        expect(Math.abs(entry - price) / price).toBeLessThan(0.01);
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByRole('form', { name: 'New signal' })).toHaveCount(0);
+        await page.evaluate(() => (window as any).fm.chart.focus());
+        await page.keyboard.press('Alt+KeyS');
+        await expect(page.getByRole('form', { name: 'New signal' })).toBeVisible();
+        expect(await signals(page)).toHaveLength(0);
+        expect(errors).toEqual([]);
+    });
+
+    test("signals from the app: your own can be cancelled, someone else's can't be moved", async ({ page }) => {
+        const errors = await open(page, '?fresh&signals');
+        expect(await signals(page)).toHaveLength(2);
+        // Dragging the other person's entry does nothing.
+        const other = await priceY(page, 40900);
+        await page.mouse.move(other.x, other.y);
+        await page.mouse.down();
+        await page.mouse.move(other.x, other.y - 30, { steps: 4 });
+        await page.mouse.up();
+        expect((await signals(page)).find((x) => x.id === 's2')!.entry).toBe(40900);
+        // The × at the end of your own entry label cancels it (walk along the label until it is hit).
+        const own = await priceY(page, 39400);
+        const start = await page.evaluate(() => {
+            const { chart } = (window as any).fm;
+            return chart.element.getBoundingClientRect().left + chart.timeAxis.width * 0.45;
+        });
+        for (let x = start + 60; x < start + 460 && (await signals(page)).length === 2; x += 7) await page.mouse.click(x, own.y);
+        const left = await signals(page);
+        expect(left.map((x) => x.id)).toEqual(['s2']);
+        expect(errors).toEqual([]);
+    });
+});
+
+test.describe('more tools and settings', () => {
+    test('every drawing tool can be added, drawn and saved', async ({ page }) => {
+        const errors = await open(page);
+        const n = await page.evaluate(() => {
+            const { drawings, price, chart } = (window as any).fm;
+            const data = price.getData();
+            const w = chart.timeAxis.barWindow();
+            const zig = [0.3, 0.7, 0.4, 0.8, 0.5, 0.75, 0.35];
+            let hi = -Infinity;
+            let lo = Infinity;
+            for (let i = w.from; i <= w.to; i++) {
+                hi = Math.max(hi, data[i].high);
+                lo = Math.min(lo, data[i].low);
+            }
+            const types: string[] = (window as any).fmToolTypes;
+            types.forEach((type, k) => {
+                const count = (window as any).fmToolPoints[k] || 6;
+                const pts = Array.from({ length: count }, (_, i) => ({ time: data[w.from + 5 + Math.floor(((w.to - w.from - 10) * i) / Math.max(1, count - 1))].time, price: lo + (hi - lo) * zig[i % zig.length] }));
+                drawings.add(type, pts);
+            });
+            return drawings.toJSON().length;
+        });
+        expect(n).toBeGreaterThanOrEqual(60);
+        await page.waitForTimeout(300);
+        // Hover across the chart: hit-testing every tool must not throw.
+        for (let x = 100; x < 1100; x += 90) await page.mouse.move(x, 200 + (x % 180));
+        expect(errors).toEqual([]);
+    });
+
+    test('a polyline takes any number of clicks and ends with a double-click', async ({ page }) => {
+        const errors = await open(page);
+        await page.evaluate(() => (window as any).fm.drawings.setTool('polyline'));
+        for (const [back, f] of [[70, 0.6], [55, 0.3], [40, 0.5], [25, 0.25]] as const) {
+            const p = await at(page, back, f);
+            await page.mouse.click(p.x, p.y);
+        }
+        const end = await at(page, 10, 0.45);
+        await page.mouse.dblclick(end.x, end.y);
+        await expect.poll(() => drawingCount(page)).toBe(1);
+        const d = await page.evaluate(() => (window as any).fm.drawings.toJSON()[0]);
+        expect(d.type).toBe('polyline');
+        expect(d.points).toHaveLength(5);
+        expect(errors).toEqual([]);
+    });
+
+    test('Alt+T picks the trend line; display options are saved with the chart', async ({ page }) => {
+        const errors = await open(page);
+        await page.evaluate(() => (window as any).fm.chart.focus());
+        await page.keyboard.press('Alt+KeyT');
+        await expect.poll(() => page.evaluate(() => (window as any).fm.drawings.activeTool)).toBe('trendLine');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Settings' }).click();
+        await page.locator('.fmc-pop .fmc-item', { hasText: 'Upside-down price axis' }).click();
+        await page.locator('.fmc-pop .fmc-item', { hasText: 'Time left in the bar' }).click();
+        await expect.poll(() => page.evaluate(() => (window as any).fm.chart.mainPane.priceAxis.invert)).toBe(true);
+        await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('finmates-charts-playground') ?? '{}').display)).toMatchObject({ invert: true, countdown: true });
+        // Without ?fresh the playground loads what it saved.
+        await page.goto('/');
+        await page.waitForFunction(() => (window as any).fm?.price?.getData().length > 100);
+        await expect.poll(() => page.evaluate(() => (window as any).fm.chart.mainPane.priceAxis.invert)).toBe(true);
+        expect(errors).toEqual([]);
+    });
+
+    test('date range buttons zoom to the range and pick a fitting bar length', async ({ page }) => {
+        const errors = await open(page);
+        await page.getByRole('button', { name: '5D', exact: true }).click();
+        await expect
+            .poll(() =>
+                page.evaluate(() => {
+                    const { chart, price } = (window as any).fm;
+                    const w = chart.timeAxis.barWindow();
+                    const d = price.getData();
+                    return (d[Math.min(d.length - 1, w.to)].time - d[Math.max(0, w.from)].time) / 86400;
+                }),
+            )
+            .toBeGreaterThan(4);
+        const days = await page.evaluate(() => {
+            const { chart, price } = (window as any).fm;
+            const w = chart.timeAxis.barWindow();
+            const d = price.getData();
+            return (d[Math.min(d.length - 1, w.to)].time - d[Math.max(0, w.from)].time) / 86400;
+        });
+        expect(days).toBeLessThan(6.5);
+        expect(errors).toEqual([]);
+    });
+
+    test('panes can be collapsed and maximized; objects list hides and deletes', async ({ page }) => {
+        const errors = await open(page);
+        const heights = () => page.evaluate(() => (window as any).fm.chart.panes.map((p: any) => Math.round(p.height)));
+        const before = await heights();
+        expect(before.length).toBeGreaterThan(1);
+        await page.locator('.fmc-plot').hover();
+        await page.getByRole('button', { name: 'Collapse pane' }).first().click();
+        await expect.poll(async () => (await heights())[1]).toBeLessThan(30);
+        await page.getByRole('button', { name: 'Open pane' }).first().click();
+        await expect.poll(async () => (await heights())[1]).toBe(before[1]);
+        await page.getByRole('button', { name: 'Maximize pane' }).first().click();
+        await expect.poll(async () => (await heights())[1]).toBe(0);
+        await page.getByRole('button', { name: 'Back to all panes' }).click();
+        await expect.poll(heights).toEqual(before);
+        // Objects: one drawing, hide it, delete it.
+        await page.evaluate(() => {
+            const { drawings, price } = (window as any).fm;
+            const d = price.getData();
+            drawings.add('horizontalLine', [{ time: d[d.length - 20].time, price: d[d.length - 20].close }]);
+        });
+        await page.getByRole('button', { name: 'Objects on the chart' }).click();
+        const row = page.locator('.fmc-obj', { hasText: 'Horizontal line' });
+        await expect(row).toBeVisible();
+        await row.getByRole('button', { name: 'Hide' }).click();
+        await expect.poll(() => page.evaluate(() => (window as any).fm.drawings.toJSON()[0].visible)).toBe(false);
+        await row.getByRole('button', { name: 'Delete' }).click();
+        await expect.poll(() => drawingCount(page)).toBe(0);
+        expect(errors).toEqual([]);
+    });
+});
+
 test.describe('other pages', () => {
     for (const demo of ['multi', 'lp']) {
         test(`${demo} demo loads without errors`, async ({ page }) => {

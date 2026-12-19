@@ -19,12 +19,12 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 
 ## Why Finmates Charts
 
-- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators, 21 drawing tools, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
+- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators (plus your own), 62 drawing tools, trade signals placed by hand, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
 - **Crypto, stocks and anything with a price.** Exchange time zones for stocks (session VWAP resets on the exchange's day), 24/7 markets for crypto, and any custom series (funding rates, TVL, yields) in its own pane.
 - **Made for DeFi.** Liquidity-pool range bands you can drag, liquidity by price, LP event markers, an expected-move cone and option strikes. See [Crypto and DeFi](#crypto-and-defi).
 - **Light and dark.** Every color comes from one theme object, so the chart blends into your site.
 - **Fast.** Canvas rendering with a separate layer for the crosshair, so moving the mouse never redraws the candles. Only the bars on screen are drawn, and live ticks recompute only the newest bars. With 100,000 bars and five indicators a tick takes under 10 ms (`npm run e2e` checks it).
-- **Small and dependency-free.** Engine about 25 KB gzipped. Use only the parts you need.
+- **Small and dependency-free.** Engine about 30 KB gzipped. Use only the parts you need.
 - **Saves and restores.** One JSON object holds the symbol, interval, indicators and drawings, ready to store per user.
 
 ## Gallery
@@ -35,12 +35,16 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 <td width="50%"><img src="docs/images/indicators.png" alt="Indicator search dialog"><br><b>33 indicators</b>, searchable, each with its own settings and colors.</td>
 </tr>
 <tr>
-<td><img src="docs/images/multi-chart.png" alt="Four charts in a grid with a synced crosshair"><br><b>Multi-chart layouts</b>: 1 to 4 charts with synced symbol, interval, crosshair and dates.</td>
+<td><img src="docs/images/multi-chart.png" alt="Four charts in a grid with a synced crosshair"><br><b>Multi-chart layouts</b>: 1 to 8 charts with synced symbol, interval, crosshair and dates.</td>
 <td><img src="docs/images/compare.png" alt="BTC compared with ETH and SOL on a percent scale"><br><b>Compare symbols</b> on a percent or indexed-to-100 scale.</td>
 </tr>
 <tr>
 <td><img src="docs/images/replay-alerts.png" alt="Bar replay controls, an alert line, a limit order and an open position"><br><b>Bar replay, alerts, orders and positions.</b> Drag lines to move them, × to cancel.</td>
 <td><img src="docs/images/chart-types.png" alt="All 19 chart types"><br><b>19 chart types</b>, from candles to Renko, Kagi and point &amp; figure.</td>
+</tr>
+<tr>
+<td><img src="docs/images/signal.png" alt="A trade signal being placed by hand: entry, target and stop lines with a small form"><br><b>Signals placed by hand.</b> Long or short, drag entry, target and stop, see the risk/reward, publish.</td>
+<td><img src="docs/images/tools.png" alt="Regression channel, XABCD pattern, anchored VWAP, volume profile, forecast and a note on one chart"><br><b>62 drawing tools</b>: channels, pitchforks, Fibonacci, Gann, patterns, anchored VWAP, volume profile and more.</td>
 </tr>
 <tr>
 <td><img src="docs/images/sparklines-dark.png" alt="Token list with line, area, bar and mini-candle sparklines"><br><b>Sparklines</b> for token lists and cards: line, area, bars, mini candles.</td>
@@ -170,7 +174,11 @@ drawings.setTool('fibRetracement'); // the next clicks place it
 
 **Chart types (19):** bars, candles, hollow candles, volume candles (width follows volume), Heikin-Ashi, line, line with markers, step line, area, HLC area, baseline, columns, high-low and dots, plus the price-action types that ignore time: Renko, line break, Kagi, point & figure and range bars, each with its own box size, reversal or line count (auto by default from the ATR).
 
-**Scales:** regular, logarithmic, percent and indexed to 100. Each pane has its own price scale, and volume can share the price pane on its own scale.
+**Scales:** regular, logarithmic, percent and indexed to 100, upside down, or locked to the bar width so slopes keep their angle. Each pane has its own price scale, and volume can share the price pane on its own scale. Buttons under the chart switch percent, log and auto-fit and jump to a date range (1D to 5Y, year to date, all), picking a bar length that fits.
+
+**Panes:** drag the borders to resize, move a pane up or down, fold it to a strip or give it the whole chart.
+
+**On the chart, if you want them:** time left in the current bar, labels at the highest and lowest price on screen, day separators and the symbol as a watermark.
 
 **Compare:** add any symbols from the datafeed on top of the main one. The chart switches to a percent scale, so each line shows its own change from the first visible bar.
 
@@ -186,7 +194,24 @@ drawings.setTool('fibRetracement'); // the next clicks place it
 
 Indicator values are checked in tests against pandas reference results and a published RSI worked example.
 
-**Drawing tools (21):** trend line, ray, extended line, arrow, horizontal line and ray, vertical line, parallel channel, rectangle, ellipse, brush, text, callout, Fibonacci retracement and extension, price range, date range, date and price range, and long and short positions with risk/reward. Each has settings for colour, line, fill, extending and Fibonacci levels, and drawings are kept per symbol.
+**Your own indicators:** `registerIndicator({ id, name, inputs, plots, compute })` adds one to the picker; it is saved, restored and updated live like the built-in ones. **Indicator sets** save the indicators on a chart under a name and put them on any other chart in one click.
+
+**Drawing tools (62):**
+
+| | |
+|---|---|
+| Lines | trend line, ray, extended line, arrow, trend angle, info line, horizontal line and ray, vertical line, cross line |
+| Channels | parallel channel, regression trend (fitted to the closes), flat top or bottom, disjoint channel |
+| Pitchforks | pitchfork, Schiff, modified Schiff |
+| Fibonacci | retracement, extension, fan, time zones, channel, circles, arcs |
+| Gann | fan, box |
+| Patterns | XABCD and ABCD (with leg ratios), three drives, head and shoulders, triangle, Elliott impulse, correction, triangle and double combination |
+| Shapes | rectangle, rotated rectangle, ellipse, circle, triangle, curve, polyline, path with arrow, brush, highlighter, arrow up and down |
+| Measure | price range, date range, date and price range, forecast, anchored VWAP, volume profile of a date range |
+| Positions | long and short with risk/reward |
+| Notes | text, callout, note, price label, signpost, flag, emoji |
+
+Each has settings for colour, line, fill, extending and levels. Drawings are kept per symbol, and the objects list shows everything on the chart with show, hide, lock and delete.
 
 Drawings are stored as time and price, so they stay in place when you zoom, scroll or change the interval. They support a magnet to the candle's open, high, low or close (hold Ctrl to toggle it), locking, hiding, cloning, Delete to remove, and undo and redo with Ctrl+Z and Ctrl+Y.
 
@@ -212,6 +237,28 @@ Give the chart labelled lines and handle what users do with them. The chart draw
 
 `onCreateAlert` adds a bell to the toolbar and "Add alert at …" to the right-click menu and to horizontal lines.
 
+## Trade signals placed by hand
+
+A signal is an entry price with an optional target and stop. With `onCreateSignal` the user can place one right on the chart: from the toolbar, the right-click menu, the **+** next to the price axis or Alt+S. They pick long or short, drag the three lines (or type the prices), see the risk/reward, and confirm. Saved signals come back through `signals`: the user's own can be dragged and cancelled, and signals from people they follow can be shown faded with a name.
+
+<p align="center"><img src="docs/images/signal.png" alt="Placing a trade signal on the chart" width="900"></p>
+
+```tsx
+<FinmatesChart
+    signals={[
+        { id: 's1', side: 'long', entry: 39400, target: 41200, stop: 38600, label: 'Your signal', editable: true, cancellable: true },
+        { id: 's2', side: 'short', entry: 40900, target: 39900, stop: 41500, label: '@alice', muted: true },
+    ]}
+    onCreateSignal={(s) => api.createSignal(s)}            // { symbol, side, entry, target, stop }; throw to show an error in the form
+    onSignalChange={(signal, next) => api.updateSignal(next)}
+    onSignalCancel={(signal) => api.closeSignal(signal.id)}
+    signalActionLabel="Publish signal"
+    {...rest}
+/>
+```
+
+Without React, `new SignalLevels(chart, events)` draws the same lines; `draftSignal`, `withLevel`, `flipSignal` and `riskReward` are the pure helpers behind the form.
+
 ## Multi-chart layouts
 
 ```tsx
@@ -220,7 +267,7 @@ import { FinmatesMultiChart } from '@finmates/charts-react';
 <FinmatesMultiChart datafeed={myDatafeed} symbols={['BTC', 'ETH', 'SOL', 'AAPL']} layout="4" sync={{ crosshair: true, interval: true }} />
 ```
 
-Layouts: 1, 2 side by side, 2 stacked, 3 (one large) and 4. Symbol, interval, crosshair and visible dates can follow the active chart.
+Layouts: 1, 2 side by side, 2 stacked, 3 (one large), 4, 6 and 8. Symbol, interval, crosshair and visible dates can follow the active chart.
 
 ## Bar replay, layouts, marks and more
 
@@ -228,6 +275,9 @@ Layouts: 1, 2 side by side, 2 stacked, 3 (one large) and 4. Symbol, interval, cr
 - **Saved layouts:** pass a `layoutStore` to get a layouts menu (save, load, overwrite, delete). `localLayoutStore()` keeps them in the browser; implement the four-method `LayoutStore` interface to keep them on your server per user.
 - **Marks:** if the datafeed has `loadMarks`, its trades, news and alerts appear on the bars with hover text.
 - **Go to date:** jumps to any date and loads older history on the way.
+- **Keyboard:** Alt+T trend line, Alt+H horizontal line, Alt+F Fib retracement, Alt+R rectangle and more; the full list is under Settings.
+- **Take it with you:** download or copy a picture, download the loaded bars as CSV, and `onShare` hands your app a picture and the chart's state for a share card.
+- **Any bar length:** type 2h, 45m or 3d in the interval menu; the chart builds it from the bars your datafeed has.
 - **Right-click menus:** on the chart (add alert, horizontal line, copy price, reset view), on drawings (clone, lock, hide, bring to front, delete) and on indicator panes (settings, hide, remove).
 
 ## Crypto and DeFi
@@ -262,7 +312,7 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 <FinmatesChart initialState={savedState} onStateChange={save} {...rest} />
 ```
 
-`ChartState` is plain JSON: `{ symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings }`. Store it in localStorage or on your server, per user and per symbol. The component's ref also has `setState(state)` and `goTo(time)`.
+`ChartState` is plain JSON: `{ symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings, display }`. Store it in localStorage or on your server, per user and per symbol. The component's ref also has `setState(state)` and `goTo(time)`.
 
 ## Run the demo
 
@@ -284,7 +334,9 @@ Current Chrome, Edge, Firefox and Safari, on desktop and mobile. Uses Canvas 2D,
 ## Roadmap
 
 - Publish to npm
-- More drawing tools (pitchfork, Gann, Elliott waves, regression channel)
+- A second price axis on the left, and more than one scale per pane
+- Session breaks and extended hours for stocks
+- Translations
 - Indicators in a Web Worker for very long histories
 
 Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues).

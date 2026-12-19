@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { formatPrice, formatVolume, type Chart, type Pane, type Series } from '@finmates/charts-core';
 import type { IndicatorInstance, IndicatorManager } from '@finmates/charts-indicators';
 import { IconButton } from './ui';
@@ -83,8 +83,22 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                 const isMain = pane === chart.mainPane;
                 const content = rows(pane);
                 if (!isMain && !content.length) return null;
+                // Another pane is shown full size.
+                if (pane.height < 20) return null;
+                const at = chart.panes.indexOf(pane);
+                const big = chart.maximizedPane === pane;
+                const paneButtons = chart.panes.length > 1 && (
+                    <div className="fmc-pane-btns" style={{ top: pane.top + 2, left: chart.timeAxis.width - 6 }} role="toolbar" aria-label="Pane">
+                        {!isMain && !big && at > 1 && <IconButton icon="up" title="Move pane up" onClick={() => chart.movePane(pane, at - 1)} />}
+                        {!isMain && !big && at < chart.panes.length - 1 && <IconButton icon="down" title="Move pane down" onClick={() => chart.movePane(pane, at + 1)} />}
+                        {!isMain && !big && <IconButton icon="collapse" title={pane.collapsed ? 'Open pane' : 'Collapse pane'} on={pane.collapsed} onClick={() => chart.collapsePane(pane, !pane.collapsed)} />}
+                        {!pane.collapsed && <IconButton icon="maximize" title={big ? 'Back to all panes' : 'Maximize pane'} on={big} onClick={() => chart.maximizePane(big ? null : pane)} />}
+                    </div>
+                );
                 return (
-                    <div key={pane.id} className="fmc-legend" style={{ top: pane.top + 4 }}>
+                  <Fragment key={pane.id}>
+                    {paneButtons}
+                    <div className="fmc-legend" style={{ top: pane.top + (pane.collapsed ? 2 : 4) }}>
                         {isMain && (
                             <div className="fmc-lrow" style={{ pointerEvents: 'none' }}>
                                 <span className="fmc-title">{title}</span>
@@ -147,6 +161,7 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                             })}
                         {content}
                     </div>
+                  </Fragment>
                 );
             })}
         </>

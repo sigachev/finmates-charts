@@ -1,6 +1,7 @@
 export { FinmatesChart, CHART_TYPES, type FinmatesChartProps, type FinmatesChartHandle } from './FinmatesChart';
-export { migrateChartState, CHART_STATE_VERSION, type ChartState } from './state';
+export { migrateChartState, CHART_STATE_VERSION, type ChartState, type DisplayOptions } from './state';
+export { SignalForm } from './SignalForm';
 export { Sparkline, type SparklineProps } from './Sparkline';
 export { themeVars, isDarkTheme } from './styles';
 export { FinmatesMultiChart, type FinmatesMultiChartProps, type MultiChartState, type MultiLayout, type SyncOptions } from './MultiChart';
-export { localLayoutStore, type LayoutStore, type LayoutInfo } from './layouts';
+export { localLayoutStore, localIndicatorSetStore, type LayoutStore, type LayoutInfo, type IndicatorSetStore, type IndicatorSet } from './layouts';

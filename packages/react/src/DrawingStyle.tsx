@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { withAlpha } from '@finmates/charts-core';
-import { FIB_EXT_LEVELS, FIB_LEVELS, type Drawing, type DrawingStyle } from '@finmates/charts-drawings';
+import { FIB_EXT_LEVELS, FIB_LEVELS, TOOL_BY_TYPE, type Drawing, type DrawingStyle } from '@finmates/charts-drawings';
 import { PALETTE } from './ui';
 
 const LINES = ['trendLine', 'ray', 'extendedLine', 'arrow'];
@@ -19,14 +19,18 @@ export function parseLevels(text: string): number[] | null {
 /** Settings of a drawing beyond colour and line: text, fill, extending, Fibonacci levels. */
 export function DrawingStyleForm({ drawing, onChange }: { drawing: Drawing; onChange: (style: Partial<DrawingStyle>) => void }) {
     const st = drawing.style;
-    const fib = FIBS.includes(drawing.type);
-    const defaults = drawing.type === 'fibExtension' ? FIB_EXT_LEVELS : FIB_LEVELS;
+    const own = TOOL_BY_TYPE[drawing.type]?.style ?? {};
+    // Any tool with levels (Fibonacci tools, Gann box, regression channel) gets the levels box.
+    const fib = FIBS.includes(drawing.type) || own.levels !== undefined;
+    const defaults = own.levels ?? (drawing.type === 'fibExtension' ? FIB_EXT_LEVELS : FIB_LEVELS);
+    const hasText = TEXT.includes(drawing.type) || own.text !== undefined;
+    const levelsLabel = drawing.type === 'regressionTrend' ? 'Width (standard deviations)' : drawing.type === 'fibTimeZones' ? 'Lines at (bars × first gap)' : 'Levels';
     const [text, setText] = useState(st.text ?? '');
     const [levels, setLevels] = useState((st.levels ?? defaults).join(', '));
     const parsed = parseLevels(levels);
     return (
         <div style={{ display: 'grid', gap: 10, padding: 8, width: 260 }}>
-            {TEXT.includes(drawing.type) && (
+            {hasText && (
                 <label className="fmc-mut" style={{ display: 'grid', gap: 4 }}>
                     Text
                     <textarea
@@ -54,9 +58,9 @@ export function DrawingStyleForm({ drawing, onChange }: { drawing: Drawing; onCh
                     </div>
                 </div>
             )}
-            {(LINES.includes(drawing.type) || fib) && (
+            {(LINES.includes(drawing.type) || FIBS.includes(drawing.type)) && (
                 <div style={{ display: 'flex', gap: 14 }}>
-                    {!fib && (
+                    {!FIBS.includes(drawing.type) && (
                         <label className="fmc-check">
                             <input type="checkbox" checked={!!st.extendLeft} onChange={(e) => onChange({ extendLeft: e.target.checked })} /> Extend left
                         </label>
@@ -68,11 +72,13 @@ export function DrawingStyleForm({ drawing, onChange }: { drawing: Drawing; onCh
             )}
             {fib && (
                 <>
-                    <label className="fmc-check">
-                        <input type="checkbox" checked={st.showLabels !== false} onChange={(e) => onChange({ showLabels: e.target.checked })} /> Show prices
-                    </label>
+                    {(FIBS.includes(drawing.type) || own.showLabels !== undefined) && (
+                        <label className="fmc-check">
+                            <input type="checkbox" checked={st.showLabels !== false} onChange={(e) => onChange({ showLabels: e.target.checked })} /> {FIBS.includes(drawing.type) ? 'Show prices' : 'Show labels'}
+                        </label>
+                    )}
                     <label className="fmc-mut" style={{ display: 'grid', gap: 4 }}>
-                        Levels
+                        {levelsLabel}
                         <input
                             className="fmc-input"
                             value={levels}

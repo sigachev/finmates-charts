@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
     mountChart,
     darkTheme,
@@ -12,6 +12,13 @@ import {
     type BrickOptions,
     type ChartTheme,
     PriceLines,
+    SignalLevels,
+    draftSignal,
+    tidyPrice,
+    isResolution,
+    resolutionSeconds,
+    type ChartPointer,
+    type TradeSignal,
     MarksLayer,
     ReplayController,
     formatCrosshairTime,
@@ -27,15 +34,18 @@ import {
     type TimeZoneMode,
 } from '@finmates/charts-core';
 import { DrawingManager, TOOLS, type Drawing, type MagnetMode, type ToolDef } from '@finmates/charts-drawings';
+import type { IndicatorState } from '@finmates/charts-indicators';
 import { IndicatorManager, type IndicatorInstance } from '@finmates/charts-indicators';
 import { IndicatorPicker, IndicatorSettings, SymbolSearch } from './dialogs';
-import { migrateChartState, type ChartState } from './state';
+import { DISPLAY_KEYS, migrateChartState, type ChartState, type DisplayOptions } from './state';
+import { ObjectList } from './ObjectList';
+import { SignalForm } from './SignalForm';
 import { DrawingStyleForm } from './DrawingStyle';
 import { Icons } from './icons';
 import { Legend } from './Legend';
 import { injectCss, themeVars } from './styles';
-import { ColorPicker, IconButton, MenuItem, Popover, pointAnchor, type Anchor } from './ui';
-import type { LayoutInfo, LayoutStore } from './layouts';
+import { ColorPicker, IconButton, MenuItem, Modal, Popover, pointAnchor, type Anchor } from './ui';
+import { localIndicatorSetStore, type IndicatorSet, type IndicatorSetStore, type LayoutInfo, type LayoutStore } from './layouts';
 
 export const CHART_TYPES: { type: SeriesKind; label: string; group: 'Time' | 'Price action' }[] = [
     { type: 'bars', label: 'Bars', group: 'Time' },
@@ -91,6 +101,30 @@ export interface FinmatesChartProps {
     onPriceLineClick?: (line: PriceLine) => void;
     /** Shows "Add alert" on the toolbar and in the right-click menu; save the alert and add it to priceLines. */
     onCreateAlert?: (price: number, symbol: string) => void;
+    /**
+     * Trade signals to draw: an entry line with a target and a stop. Use it for the user's own signals
+     * (`editable`, `cancellable`) and for signals from people they follow (`muted`, `label: '@name'`).
+     */
+    signals?: TradeSignal[];
+    /** A line of an editable signal was dragged to a new price. Save `next` and send it back in `signals`. */
+    onSignalChange?: (signal: TradeSignal, next: TradeSignal) => void;
+    /** The × on a signal was clicked. */
+    onSignalCancel?: (signal: TradeSignal) => void;
+    onSignalClick?: (signal: TradeSignal) => void;
+    /**
+     * Lets the user place a signal by hand (toolbar, right-click, the + on the price axis, Alt+S): they pick
+     * long or short, drag entry, target and stop, and confirm. Save it and add it to `signals`.
+     * Throw (or reject) with a message to keep the form open and show it.
+     */
+    onCreateSignal?: (signal: { symbol: string; side: 'long' | 'short'; entry: number; target?: number; stop?: number }) => void | Promise<void>;
+    /** Text of the confirm button of a new signal. Default "Create signal". */
+    signalActionLabel?: string;
+    /** Shows a share button; you get a picture of the chart and its state (symbol, interval, indicators, drawings). */
+    onShare?: (share: { picture: Blob | null; state: ChartState | null }) => void;
+    /** Where named indicator sets are kept (default: this browser). */
+    indicatorSetStore?: IndicatorSetStore;
+    /** Date range buttons and scale switches under the chart. Default true. */
+    rangeBar?: boolean;
     /** Saves named layouts (see localLayoutStore); shows the layouts menu on the toolbar. */
     layoutStore?: LayoutStore;
     /** The chart exists: attach your own layers here (range bands, marks...). Return a cleanup. */
@@ -123,16 +157,41 @@ const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
     { value: 'Europe/London', label: 'London' },
     { value: 'Asia/Tokyo', label: 'Tokyo' },
 ];
-const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
+const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Pitchforks', 'Fibonacci', 'Gann', 'Patterns', 'Shapes', 'Measure', 'Positions', 'Annotations'];
+
+/** Date ranges under the chart. `days: 0` = from the start of the year; `null` = everything. */
+const RANGES: { id: string; title: string; days: number | null }[] = [
+    { id: '1D', title: 'Last day', days: 1 },
+    { id: '5D', title: 'Last 5 days', days: 5 },
+    { id: '1M', title: 'Last month', days: 30 },
+    { id: '3M', title: 'Last 3 months', days: 91 },
+    { id: '6M', title: 'Last 6 months', days: 182 },
+    { id: 'YTD', title: 'This year so far', days: 0 },
+    { id: '1Y', title: 'Last year', days: 365 },
+    { id: '5Y', title: 'Last 5 years', days: 1826 },
+    { id: 'All', title: 'All history', days: null },
+];
+
+/** Alt + key picks a drawing tool. */
+const TOOL_KEYS: Record<string, string> = { KeyT: 'trendLine', KeyH: 'horizontalLine', KeyV: 'verticalLine', KeyC: 'crossLine', KeyF: 'fibRetracement', KeyR: 'rectangle', KeyB: 'brush', KeyN: 'note', KeyM: 'datePriceRange' };
+
+const DISPLAY_LABELS: Record<keyof DisplayOptions, string> = {
+    invert: 'Upside-down price axis',
+    lockRatio: 'Lock price to bar ratio',
+    countdown: 'Time left in the bar',
+    highLow: 'High and low labels',
+    dayBreaks: 'Day separators',
+    watermark: 'Symbol behind the chart',
+};
 
 type Menu = {
-    kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'style' | 'alert' | 'layouts' | 'goto' | 'context';
+    kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'style' | 'alert' | 'layouts' | 'goto' | 'context' | 'objects' | 'sets';
     anchor: Anchor;
     group?: ToolDef['group'];
     /** Right-click: where, and what was under the pointer. */
     at?: { price: number; time: number; drawingId?: string; indicatorUid?: string; paneIndex: number };
 } | null;
-type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | { kind: 'compare' } | null;
+type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | { kind: 'compare' } | { kind: 'shortcuts' } | null;
 
 const COMPARE_COLORS = ['#ff9800', '#9c27b0', '#00bcd4', '#e91e63', '#8bc34a', '#795548'];
 
@@ -213,8 +272,118 @@ function LayoutsMenu({ store, getState, onLoad }: { store: LayoutStore; getState
     );
 }
 
+const defaultSets = localIndicatorSetStore();
+
+function CustomInterval({ onAdd }: { onAdd: (r: Resolution) => void }) {
+    const [value, setValue] = useState('');
+    const r = normalizeResolution(value.trim().toLowerCase().replace(/^(\d+)(min|mins)$/, '$1m'));
+    const ok = !!r && isResolution(r);
+    return (
+        <form
+            style={{ display: 'flex', gap: 6, padding: 6, width: 220 }}
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (ok && r) onAdd(r);
+            }}
+        >
+            <input className="fmc-input" placeholder="Other: 2h, 45m, 3d" aria-label="Custom interval" aria-invalid={value.trim() !== '' && !ok} value={value} onChange={(e) => setValue(e.target.value)} />
+            <button type="submit" className="fmc-btn fmc-primary" disabled={!ok}>
+                Show
+            </button>
+        </form>
+    );
+}
+
+function IndicatorSets({ store, current, onApply }: { store: IndicatorSetStore; current: () => IndicatorState[]; onApply: (list: IndicatorState[]) => void }) {
+    const [list, setList] = useState<IndicatorSet[] | null>(null);
+    const [name, setName] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const refresh = useCallback(() => {
+        store.list().then(setList, () => setError('Could not load your indicator sets'));
+    }, [store]);
+    useEffect(refresh, [refresh]);
+    const count = current().length;
+    return (
+        <div style={{ width: 280 }}>
+            <form
+                style={{ display: 'flex', gap: 6, padding: 6 }}
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!name.trim() || !count) return;
+                    store.save(name.trim(), current()).then(
+                        () => (setName(''), refresh()),
+                        () => setError('Could not save'),
+                    );
+                }}
+            >
+                <input className="fmc-input" placeholder="Name this set" aria-label="Indicator set name" value={name} onChange={(e) => setName(e.target.value)} />
+                <button type="submit" className="fmc-btn fmc-primary" disabled={!name.trim() || !count} title={count ? undefined : 'Add an indicator first'}>
+                    Save
+                </button>
+            </form>
+            {error && <div className="fmc-group" style={{ color: 'var(--fmc-down)', textTransform: 'none' }}>{error}</div>}
+            <div className="fmc-group">Indicator sets</div>
+            {list === null && <div className="fmc-item fmc-mut">Loading…</div>}
+            {list?.length === 0 && <div className="fmc-item fmc-mut">Save the indicators on this chart as a set to reuse them.</div>}
+            {list?.map((x) => (
+                <div key={x.id} style={{ display: 'flex', alignItems: 'center' }}>
+                    <button type="button" className="fmc-item" onClick={() => onApply(x.indicators)} title="Replace the indicators on this chart with this set">
+                        <span>{x.name}</span>
+                        <span className="fmc-hint">{x.indicators.length}</span>
+                    </button>
+                    <IconButton icon="trash" title={`Delete ${x.name}`} onClick={() => store.remove(x.id).then(refresh)} />
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function Shortcuts({ signals, alerts, onClose }: { signals: boolean; alerts: boolean; onClose: () => void }) {
+    const rows: [string, string][] = [
+        ['Alt + T', 'Trend line'],
+        ['Alt + H', 'Horizontal line'],
+        ['Alt + V', 'Vertical line'],
+        ['Alt + C', 'Cross line'],
+        ['Alt + F', 'Fib retracement'],
+        ['Alt + R', 'Rectangle'],
+        ['Alt + B', 'Brush'],
+        ['Alt + N', 'Note'],
+        ['Alt + M', 'Measure (date and price range)'],
+        ...(signals ? ([['Alt + S', 'New signal at the last price']] as [string, string][]) : []),
+        ...(alerts ? ([['Alt + A', 'Alert at the last price']] as [string, string][]) : []),
+        ['Alt + L', 'Logarithmic scale on or off'],
+        ['Alt + I', 'Turn the price axis upside down'],
+        ['Enter or double-click', 'Finish a polyline or path'],
+        ['Esc', 'Cancel the tool, deselect'],
+        ['Del', 'Delete the selected drawing'],
+        ['Ctrl + Z / Ctrl + Y', 'Undo / redo'],
+        ['← →', 'Scroll'],
+        ['+ −', 'Zoom'],
+    ];
+    return (
+        <Modal title="Keyboard shortcuts" onClose={onClose}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 16px', padding: 8, alignItems: 'center' }}>
+                {rows.map(([k, what]) => (
+                    <Fragment key={k}>
+                        <span>
+                            {k.split(' + ').map((part, i) => (
+                                <Fragment key={i}>
+                                    {i > 0 && ' + '}
+                                    <span className="fmc-kbd">{part}</span>
+                                </Fragment>
+                            ))}
+                        </span>
+                        <span>{what}</span>
+                    </Fragment>
+                ))}
+            </div>
+        </Modal>
+    );
+}
+
 interface ContextActions {
     alert: (price: number) => void;
+    signal: (price: number) => void;
     resetView: () => void;
     copyPrice: (price: number) => void;
     horizontalLine: (price: number, time: number) => void;
@@ -230,6 +399,7 @@ function ContextMenu({
     drawing,
     indicator,
     canAlert,
+    canSignal,
     close,
     actions,
 }: {
@@ -238,6 +408,7 @@ function ContextMenu({
     drawing?: Drawing;
     indicator?: IndicatorInstance;
     canAlert: boolean;
+    canSignal: boolean;
     close: () => void;
     actions: ContextActions;
 }) {
@@ -270,6 +441,7 @@ function ContextMenu({
                     <div className="fmc-hsep" />
                 </>
             )}
+            {canSignal && <MenuItem icon={Icons.signal} label={`New signal at ${fmt(at.price)}`} hint="Alt+S" onClick={run(() => actions.signal(at.price))} />}
             {canAlert && <MenuItem icon={Icons.bell} label={`Add alert at ${fmt(at.price)}`} onClick={run(() => actions.alert(at.price))} />}
             <MenuItem icon={Icons.horizontalLine} label={`Horizontal line at ${fmt(at.price)}`} onClick={run(() => actions.horizontalLine(at.price, at.time))} />
             <MenuItem icon={Icons.copy} label={`Copy price ${fmt(at.price)}`} onClick={run(() => actions.copyPrice(at.price))} />
@@ -325,7 +497,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const rootRef = useRef<HTMLDivElement>(null);
     const plotRef = useRef<HTMLDivElement>(null);
     const [chart, setChart] = useState<Chart | null>(null);
-    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; replay: ReplayController; marks: MarksLayer } | null>(null);
+    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; signals: SignalLevels; replay: ReplayController; marks: MarksLayer } | null>(null);
     const [replay, setReplay] = useState<ReplayState | null>(null);
     const [pickingReplay, setPickingReplay] = useState(false);
     const init = useMemo(() => migrateChartState(props.initialState), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -345,6 +517,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [groupTool, setGroupTool] = useState<Partial<Record<ToolDef['group'], string>>>({});
     const [magnet, setMagnet] = useState<MagnetMode>('off');
     const [selected, setSelected] = useState<Drawing | null>(null);
+    const [display, setDisplay] = useState<DisplayOptions>(init?.display ?? {});
+    /** A signal being placed by hand (not saved yet). */
+    const [draft, setDraft] = useState<TradeSignal | null>(null);
+    const [draftBusy, setDraftBusy] = useState(false);
+    const [draftError, setDraftError] = useState<string | null>(null);
+    const [customIntervals, setCustomIntervals] = useState<Resolution[]>([]);
+    const [range, setRange] = useState<string | null>(null);
+    /** A date range waiting for its bars to load: start time, or null for everything. */
+    const pendingRange = useRef<{ from: number | null } | undefined>(undefined);
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
@@ -376,12 +557,26 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const indicators = new IndicatorManager(c, price);
         const drawings = new DrawingManager(c);
         const lines = new PriceLines(c);
+        const signals = new SignalLevels(c);
         const replayCtl = new ReplayController(c, price, feed);
         const marks = new MarksLayer(c);
-        parts.current = { price, volume: vol, feed, indicators, drawings, lines, replay: replayCtl, marks };
+        parts.current = { price, volume: vol, feed, indicators, drawings, lines, signals, replay: replayCtl, marks };
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
         drawings.load(drawingsBySymbol.current[symbol] ?? []);
+        const openContext = (p: ChartPointer, priceOnly: boolean) => {
+            const root = rootRef.current;
+            if (!root || !p.pane) return;
+            const r = c.element.getBoundingClientRect();
+            const hit = priceOnly ? null : drawings.drawingAt(p);
+            const ind = !priceOnly && p.pane !== c.mainPane ? indicators.list().find((x) => x.pane === p.pane) : undefined;
+            if (hit) drawings.select(hit.drawing.id);
+            setMenu({
+                kind: 'context',
+                anchor: pointAnchor(r.left + p.x, r.top + p.y),
+                at: { price: p.price, time: p.time, drawingId: hit?.drawing.id, indicatorUid: ind?.uid, paneIndex: c.panes.indexOf(p.pane) },
+            });
+        };
         const offs = [
             feed.onStatus(setStatus),
             indicators.on('change', bump),
@@ -390,19 +585,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 setReplay(r.active ? { ...r } : null);
                 marks.setMaxTime(r.active ? r.time : null);
             }),
-            c.on('contextMenu', (p) => {
-                const root = rootRef.current;
-                if (!root || !p.pane) return;
-                const r = c.element.getBoundingClientRect();
-                const hit = drawings.drawingAt(p);
-                const ind = p.pane !== c.mainPane ? indicators.list().find((x) => x.pane === p.pane) : undefined;
-                if (hit) drawings.select(hit.drawing.id);
-                setMenu({
-                    kind: 'context',
-                    anchor: pointAnchor(r.left + p.x, r.top + p.y),
-                    at: { price: p.price, time: p.time, drawingId: hit?.drawing.id, indicatorUid: ind?.uid, paneIndex: c.panes.indexOf(p.pane) },
-                });
-            }),
+            c.on('contextMenu', (p) => openContext(p, false)),
+            // The + next to the price axis: the same menu, for that exact price.
+            c.on('priceAction', (p) => openContext(p, true)),
             drawings.on('toolChange', (x) => setTool(x)),
             drawings.on('select', (d) => setSelected(d ? { ...d } : null)),
             drawings.on('change', () => {
@@ -427,6 +612,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             indicators.destroy();
             drawings.destroy();
             lines.destroy();
+            signals.destroy();
             replayCtl.destroy();
             marks.destroy();
             c.destroy();
@@ -464,6 +650,44 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         l.setEvents({ onMove: props.onPriceLineMove, onCancel: props.onPriceLineCancel, onClick: props.onPriceLineClick });
     }, [chart, props.priceLines, props.onPriceLineMove, props.onPriceLineCancel, props.onPriceLineClick]);
 
+    // Signals: the app's list plus the one being placed.
+    useEffect(() => {
+        const sl = parts.current?.signals;
+        if (!sl) return;
+        sl.setSignals(draft ? [...(props.signals ?? []), draft] : props.signals ?? []);
+        sl.setEvents({
+            onDrag: (sig, next) => sig.id === draft?.id && setDraft(next),
+            onChange: (sig, next) => {
+                if (sig.id === draft?.id) return setDraft(next);
+                const tidy = (v: number | undefined) => (v === undefined ? undefined : tidyPrice(v));
+                props.onSignalChange?.(sig, { ...next, entry: tidyPrice(next.entry), target: tidy(next.target), stop: tidy(next.stop) });
+            },
+            onCancel: (sig) => (sig.id === draft?.id ? setDraft(null) : props.onSignalCancel?.(sig)),
+            onClick: props.onSignalClick,
+        });
+    }, [chart, draft, props.signals, props.onSignalChange, props.onSignalCancel, props.onSignalClick]);
+
+    // The + on the price axis is there when a click can do something.
+    const canAlert = !!props.onCreateAlert;
+    const canSignal = !!props.onCreateSignal;
+    useEffect(() => {
+        chart?.configure({ axisPlus: canAlert || canSignal });
+    }, [chart, canAlert, canSignal]);
+
+    const symbolName = status?.symbol?.symbol ?? symbol;
+    useEffect(() => {
+        if (!chart) return;
+        chart.configure({
+            countdown: !!display.countdown,
+            highLow: !!display.highLow,
+            dayBreaks: !!display.dayBreaks,
+            lockRatio: !!display.lockRatio,
+            watermark: display.watermark ? symbolName : '',
+        });
+        chart.mainPane.priceAxis.invert = !!display.invert;
+        chart.invalidate();
+    }, [chart, display, symbolName]);
+
     useEffect(() => {
         parts.current?.volume.configure({ visible: volume });
     }, [chart, volume]);
@@ -498,6 +722,12 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         setPickingReplay(false);
         void parts.current.feed.load(symbol, interval);
     }, [chart, symbol, interval]);
+
+    // A signal being placed belongs to the symbol it was started on.
+    useEffect(() => {
+        setDraft(null);
+        setDraftError(null);
+    }, [symbol]);
 
     // Screen readers: symbol, interval, type and the last price.
     useEffect(() => {
@@ -610,8 +840,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         for (const [k, v] of Object.entries(drawingsBySymbol.current)) if (v.length && k !== drawingsSymbol.current) drawings[k] = v;
         const own = p.drawings.toJSON();
         if (own.length) drawings[drawingsSymbol.current] = own;
-        return { version: 2, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, compare, indicators: p.indicators.toJSON(), drawings };
-    }, [symbol, interval, chartType, brick, scaleMode, tzChoice, compare]);
+        return { version: 2, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, compare, indicators: p.indicators.toJSON(), drawings, display };
+    }, [symbol, interval, chartType, brick, scaleMode, tzChoice, compare, display]);
 
     useEffect(() => {
         if (!onStateChange || !chart || !parts.current) return;
@@ -645,10 +875,46 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (st.scaleMode) setScaleMode(st.scaleMode);
         if (st.timeZone) setTzChoice(st.timeZone);
         setCompare(st.compare ?? []);
+        setDisplay(st.display ?? {});
         p.indicators.load(st.indicators ?? []);
         p.drawings.load(drawingsBySymbol.current[sym] ?? []);
         p.drawings.history.clear();
     }, []);
+
+    /** Zooms to the waiting date range once its bars are there, loading older pages when needed. */
+    const applyRange = useCallback(async () => {
+        const p = parts.current;
+        const want = pendingRange.current;
+        if (!chart || !p || !want || p.feed.status.loading) return;
+        pendingRange.current = undefined;
+        for (let k = 0; k < 40; k++) {
+            const first = p.price.getData()[0]?.time;
+            if (first === undefined || p.feed.status.noMore || (want.from !== null && first <= want.from)) break;
+            await p.feed.loadMore();
+            if (p.price.getData()[0]?.time === first) break;
+        }
+        const ts = chart.timeAxis;
+        if (want.from === null) ts.showAll();
+        else ts.showIndices(Math.max(0, Math.floor(ts.indexOfTime(want.from))), ts.lastIndex + 2);
+        chart.panes.forEach((pn) => (pn.priceAxis.autoFit = true));
+        chart.invalidate();
+    }, [chart]);
+
+    useEffect(() => {
+        if (status && !status.loading && status.resolution === interval) void applyRange();
+    }, [status?.loading, status?.resolution, interval, applyRange]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Scrolling or zooming by hand leaves the chosen range.
+    useEffect(() => {
+        if (!chart || !range) return;
+        const off = chart.addInteractionHandler({
+            pointerDown: () => {
+                setRange(null);
+                return false;
+            },
+        });
+        return off;
+    }, [chart, range]);
 
     const goTo = useCallback(
         async (time: number) => {
@@ -722,14 +988,106 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (document.fullscreenElement) void document.exitFullscreen();
         else void el.requestFullscreen?.();
     };
+    const lastPrice = () => {
+        const last = parts.current?.price.lastPoint();
+        return last ? ('close' in last ? last.close : last.value) : 0;
+    };
+    /** Starts placing a signal by hand at a price (default: the last price). */
+    const startSignal = (price?: number) => {
+        const at = price && price > 0 ? price : lastPrice();
+        if (!(at > 0)) return;
+        setDraftError(null);
+        setDraft({ ...draftSignal(at, draft?.side ?? 'long'), label: 'New', cancellable: true });
+        setMenu(null);
+    };
+    const submitSignal = async () => {
+        if (!draft || !props.onCreateSignal) return;
+        setDraftBusy(true);
+        setDraftError(null);
+        try {
+            const tidy = (v: number | undefined) => (v === undefined ? undefined : tidyPrice(v));
+            await props.onCreateSignal({ symbol: symbolName, side: draft.side, entry: tidyPrice(draft.entry), target: tidy(draft.target), stop: tidy(draft.stop) });
+            setDraft(null);
+        } catch (e) {
+            setDraftError(e instanceof Error && e.message ? e.message : 'The signal was not saved. Try again.');
+        } finally {
+            setDraftBusy(false);
+        }
+    };
+    const share = async () => props.onShare?.({ picture: await screenshot(), state: getState() });
+    const copyPicture = async () => {
+        const blob = await screenshot();
+        if (!blob || !navigator.clipboard || typeof ClipboardItem === 'undefined') return void download();
+        try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        } catch {
+            void download();
+        }
+    };
+    /** The loaded bars as a CSV file: time (UTC), open, high, low, close, volume. */
+    const downloadData = () => {
+        const data = parts.current?.price.getData() ?? [];
+        if (!data.length) return;
+        const rows = data.map((b) => {
+            const time = new Date(b.time * 1000).toISOString();
+            return 'close' in b ? [time, b.open, b.high, b.low, b.close, b.volume ?? ''].join(',') : [time, '', '', '', b.value, ''].join(',');
+        });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([['time,open,high,low,close,volume', ...rows].join('\n')], { type: 'text/csv' }));
+        a.download = `${symbol}-${resolutionLabel(interval)}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    /** Shows a date range: picks a bar length that gives a readable number of bars, then zooms to it. */
+    const showRange = (r: (typeof RANGES)[number]) => {
+        const p = parts.current;
+        if (!chart || !p) return;
+        setRange(r.id);
+        const now = Math.floor(Date.now() / 1000);
+        const from = r.days === null ? null : r.days === 0 ? Date.UTC(new Date().getUTCFullYear(), 0, 1) / 1000 : now - r.days * 86400;
+        pendingRange.current = { from };
+        let next = interval;
+        if (from !== null) {
+            const span = now - from;
+            // About 200 bars on screen reads well; take the offered bar length closest to that.
+            const score = (x: Resolution) => Math.abs(Math.log(span / resolutionSeconds(x) / 200));
+            next = [...intervals].sort((a, b) => score(a) - score(b))[0] ?? interval;
+        }
+        if (next !== interval) changeInterval(next);
+        else void applyRange();
+    };
     const openMenu = (kind: NonNullable<Menu>['kind'], e: { currentTarget: HTMLElement }, group?: ToolDef['group']) => {
         // Read the button now: React clears currentTarget before a state updater runs.
         const anchor = e.currentTarget;
         setMenu((m) => (m && m.kind === kind && m.group === group ? null : { kind, anchor, group }));
     };
 
+    // Keyboard: Alt + a letter picks a tool, starts a signal or an alert.
+    const onKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
+    onKeys.current = (e) => {
+        if (e.key === 'Escape' && draft) {
+            setDraft(null);
+            return true;
+        }
+        if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+        if (e.code === 'KeyS' && canSignal) return startSignal(), true;
+        if (e.code === 'KeyA' && canAlert) return props.onCreateAlert?.(lastPrice(), symbolName), true;
+        if (e.code === 'KeyI') return setDisplay((d) => ({ ...d, invert: !d.invert })), true;
+        if (e.code === 'KeyL') return setScaleMode((m) => (m === 'log' ? 'normal' : 'log')), true;
+        const type = TOOL_KEYS[e.code];
+        if (!type) return false;
+        pickTool(type);
+        return true;
+    };
+    useEffect(() => {
+        if (!chart) return;
+        return chart.addInteractionHandler({ keyDown: (e) => onKeys.current(e) });
+    }, [chart]);
+
     const dm = parts.current?.drawings;
     const im = parts.current?.indicators;
+    const allIntervals = [...intervals, ...customIntervals.filter((r) => !intervals.includes(r))];
+    const sets = props.indicatorSetStore ?? defaultSets;
     const quick = intervals.slice(0, 7);
     const typeDef = CHART_TYPES.find((c) => c.type === chartType)!;
     const toolsIn = (g: ToolDef['group']) => TOOLS.filter((x) => x.group === g);
@@ -753,9 +1111,12 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             {resolutionLabel(r)}
                         </button>
                     ))}
-                    {intervals.length > quick.length && (
-                        <IconButton icon="chevron" title="More intervals" onClick={(e) => openMenu('interval', e)} />
+                    {!quick.includes(interval) && (
+                        <button type="button" className="fmc-btn fmc-on" onClick={(e) => openMenu('interval', e)}>
+                            {resolutionLabel(interval)}
+                        </button>
                     )}
+                    <IconButton icon="chevron" title="More intervals" onClick={(e) => openMenu('interval', e)} />
                     <span className="fmc-sep" />
                     <IconButton icon={chartType} title={`Chart type: ${typeDef.label}`} onClick={(e) => openMenu('type', e)} />
                     <IconButton icon="plus" title="Compare symbol" disabled={!datafeed.findSymbols} onClick={() => setDialog({ kind: 'compare' })} />
@@ -763,6 +1124,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                         {Icons.indicators}
                         <span className="fmc-hide-sm">Indicators</span>
                     </button>
+                    <IconButton icon="template" title="Indicator sets" onClick={(e) => openMenu('sets', e)} />
                     <span className="fmc-sep" />
                     <IconButton icon="undo" title="Undo (Ctrl+Z)" disabled={!dm?.history.canUndo} onClick={() => dm?.undo()} />
                     <IconButton icon="redo" title="Redo (Ctrl+Y)" disabled={!dm?.history.canRedo} onClick={() => dm?.redo()} />
@@ -778,10 +1140,13 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             else setPickingReplay((x) => !x);
                         }}
                     />
+                    {canSignal && <IconButton icon="signal" title="New signal (Alt+S)" on={!!draft} onClick={() => (draft ? setDraft(null) : startSignal())} />}
                     {props.onCreateAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
+                    <IconButton icon="objects" title="Objects on the chart" onClick={(e) => openMenu('objects', e)} />
                     {props.onThemeToggle && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} title="Switch theme" onClick={props.onThemeToggle} />}
                     <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
                     <IconButton icon="camera" title="Download picture" onClick={() => void download()} />
+                    {props.onShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
                     <IconButton icon="expand" title="Full screen" onClick={fullscreen} />
                 </div>
             )}
@@ -891,6 +1256,48 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 </div>
             </div>
 
+            {draft && canSignal && (
+                <SignalForm
+                    symbol={symbolName}
+                    draft={draft}
+                    busy={draftBusy}
+                    error={draftError}
+                    actionLabel={props.signalActionLabel ?? 'Create signal'}
+                    onChange={setDraft}
+                    onCancel={() => setDraft(null)}
+                    onSubmit={() => void submitSignal()}
+                />
+            )}
+            {(props.rangeBar ?? true) && (
+                <div className="fmc-bottom" role="toolbar" aria-label="Date range and price scale">
+                    {RANGES.map((r) => (
+                        <button key={r.id} type="button" className={`fmc-btn${range === r.id ? ' fmc-on' : ''}`} title={r.title} onClick={() => showRange(r)}>
+                            {r.id}
+                        </button>
+                    ))}
+                    <span className="fmc-grow" />
+                    <button type="button" className={`fmc-btn${scaleMode === 'percent' ? ' fmc-on' : ''}`} title="Percent scale" aria-pressed={scaleMode === 'percent'} onClick={() => setScaleMode((m) => (m === 'percent' ? 'normal' : 'percent'))}>
+                        %
+                    </button>
+                    <button type="button" className={`fmc-btn${scaleMode === 'log' ? ' fmc-on' : ''}`} title="Logarithmic scale (Alt+L)" aria-pressed={scaleMode === 'log'} onClick={() => setScaleMode((m) => (m === 'log' ? 'normal' : 'log'))}>
+                        log
+                    </button>
+                    <button
+                        type="button"
+                        className={`fmc-btn${chart?.mainPane.priceAxis.autoFit ? ' fmc-on' : ''}`}
+                        title="Fit the price axis to the bars on screen"
+                        onClick={() => {
+                            if (!chart) return;
+                            chart.mainPane.priceAxis.autoFit = !chart.mainPane.priceAxis.autoFit;
+                            chart.invalidate();
+                            bump();
+                        }}
+                    >
+                        auto
+                    </button>
+                </div>
+            )}
+
             {menu && rootRef.current && (
                 <Popover anchor={menu.anchor} root={rootRef.current} side={menu.kind === 'tools' ? 'right' : 'bottom'} onClose={() => setMenu(null)}>
                     {menu.kind === 'type' &&
@@ -911,7 +1318,45 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 ))}
                             </div>
                         ))}
-                    {menu.kind === 'interval' && intervals.map((r) => <MenuItem key={r} label={resolutionLabel(r)} on={r === interval} onClick={() => changeInterval(r)} />)}
+                    {menu.kind === 'interval' && (
+                        <>
+                            {allIntervals.map((r) => (
+                                <MenuItem key={r} label={resolutionLabel(r)} on={r === interval} onClick={() => changeInterval(r)} />
+                            ))}
+                            <div className="fmc-hsep" />
+                            <CustomInterval
+                                onAdd={(r) => {
+                                    setCustomIntervals((c) => (c.includes(r) || intervals.includes(r) ? c : [...c, r]));
+                                    changeInterval(r);
+                                }}
+                            />
+                        </>
+                    )}
+                    {menu.kind === 'objects' && dm && im && (
+                        <ObjectList
+                            drawings={dm}
+                            indicators={im}
+                            selectedId={selected?.id}
+                            onIndicatorSettings={(uid) => {
+                                setMenu(null);
+                                setDialog({ kind: 'indicatorSettings', uid });
+                            }}
+                            onDrawingSettings={(d) => {
+                                dm.select(d.id);
+                                setMenu({ kind: 'style', anchor: menu.anchor });
+                            }}
+                        />
+                    )}
+                    {menu.kind === 'sets' && im && (
+                        <IndicatorSets
+                            store={sets}
+                            current={() => im.toJSON()}
+                            onApply={(list) => {
+                                im.load(list);
+                                setMenu(null);
+                            }}
+                        />
+                    )}
                     {menu.kind === 'tools' &&
                         menu.group &&
                         toolsIn(menu.group).map((x) => (
@@ -954,9 +1399,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             drawing={menu.at.drawingId ? dm?.list.find((d) => d.id === menu.at!.drawingId) : undefined}
                             indicator={menu.at.indicatorUid ? im?.get(menu.at.indicatorUid) : undefined}
                             canAlert={!!props.onCreateAlert && menu.at.paneIndex === 0}
+                            canSignal={canSignal && menu.at.paneIndex === 0}
                             close={() => setMenu(null)}
                             actions={{
                                 alert: (price) => props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol),
+                                signal: (price) => startSignal(price),
                                 resetView: () => {
                                     chart?.timeAxis.showLatest();
                                     chart?.panes.forEach((pn) => (pn.priceAxis.autoFit = true));
@@ -1065,6 +1512,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                     bump();
                                 }}
                             />
+                            {DISPLAY_KEYS.map((k) => (
+                                <MenuItem key={k} label={DISPLAY_LABELS[k]} hint={k === 'invert' ? 'Alt+I' : undefined} on={!!display[k]} onClick={() => setDisplay((d) => ({ ...d, [k]: !d[k] }))} />
+                            ))}
                             <MenuItem
                                 label="Keep drawing tool after use"
                                 on={dm?.stayInDrawingMode}
@@ -1073,6 +1523,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                     bump();
                                 }}
                             />
+                            <div className="fmc-group">More</div>
+                            <MenuItem icon={Icons.copy} label="Copy picture" onClick={() => (setMenu(null), void copyPicture())} />
+                            <MenuItem icon={Icons.download} label="Download data (CSV)" onClick={() => (setMenu(null), downloadData())} />
+                            <MenuItem icon={Icons.keyboard} label="Keyboard shortcuts" onClick={() => (setMenu(null), setDialog({ kind: 'shortcuts' }))} />
                         </>
                     )}
                 </Popover>
@@ -1097,6 +1551,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     onClose={() => setDialog(null)}
                 />
             )}
+            {dialog?.kind === 'shortcuts' && <Shortcuts signals={canSignal} alerts={canAlert} onClose={() => setDialog(null)} />}
             {dialog?.kind === 'symbol' && <SymbolSearch datafeed={datafeed} onPick={changeSymbol} onClose={() => setDialog(null)} />}
             {dialog?.kind === 'compare' && (
                 <SymbolSearch
