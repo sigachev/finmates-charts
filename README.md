@@ -3,7 +3,7 @@
 # Finmates Charts
 
 **Fast, good-looking financial charts for the web: candles, 33 indicators, drawing tools, and DeFi liquidity views.**<br>
-Written from scratch in TypeScript. No dependencies. About 50 KB gzipped for everything.
+Written from scratch in TypeScript. No dependencies. About 65 KB gzipped for everything.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-2688eb.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6.svg)](https://www.typescriptlang.org/)
@@ -19,12 +19,12 @@ Written from scratch in TypeScript. No dependencies. About 50 KB gzipped for eve
 
 ## Why Finmates Charts
 
-- **A full trading chart in one component.** Toolbar, interval switcher, 10 chart types, indicator search, drawing tools, legend with live values, undo and redo, picture download, full screen.
+- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators, 20 drawing tools, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
 - **Crypto, stocks and anything with a price.** Exchange time zones for stocks (session VWAP resets on the exchange's day), 24/7 markets for crypto, and any custom series (funding rates, TVL, yields) in its own pane.
 - **Made for DeFi.** Liquidity-pool range bands you can drag, liquidity by price, LP event markers, an expected-move cone and option strikes. See [Crypto and DeFi](#crypto-and-defi).
 - **Light and dark.** Every color comes from one theme object, so the chart blends into your site.
 - **Fast.** Canvas rendering with a separate layer for the crosshair, so moving the mouse never redraws the candles. Only the bars on screen are drawn.
-- **Tiny and dependency-free.** Engine about 17 KB gzipped. Use only the parts you need.
+- **Small and dependency-free.** Engine about 23 KB gzipped. Use only the parts you need.
 - **Saves and restores.** One JSON object holds the symbol, interval, indicators and drawings, ready to store per user.
 
 ## Gallery
@@ -33,6 +33,14 @@ Written from scratch in TypeScript. No dependencies. About 50 KB gzipped for eve
 <tr>
 <td width="50%"><img src="docs/images/liquidity-pool.png" alt="ETH/USDC pool: draggable range band, liquidity by price, add/collect/rebalance markers, expected-move cone and a put strike"><br><b>Liquidity pool view.</b> Drag the range edges, see liquidity by price, your LP history and the expected move.</td>
 <td width="50%"><img src="docs/images/indicators.png" alt="Indicator search dialog"><br><b>33 indicators</b>, searchable, each with its own settings and colors.</td>
+</tr>
+<tr>
+<td><img src="docs/images/multi-chart.png" alt="Four charts in a grid with a synced crosshair"><br><b>Multi-chart layouts</b>: 1 to 4 charts with synced symbol, interval, crosshair and dates.</td>
+<td><img src="docs/images/compare.png" alt="BTC compared with ETH and SOL on a percent scale"><br><b>Compare symbols</b> on a percent or indexed-to-100 scale.</td>
+</tr>
+<tr>
+<td><img src="docs/images/replay-alerts.png" alt="Bar replay controls, an alert line, a limit order and an open position"><br><b>Bar replay, alerts, orders and positions.</b> Drag lines to move them, × to cancel.</td>
+<td><img src="docs/images/chart-types.png" alt="All 19 chart types"><br><b>19 chart types</b>, from candles to Renko, Kagi and point &amp; figure.</td>
 </tr>
 <tr>
 <td><img src="docs/images/sparklines-dark.png" alt="Token list with line, area, bar and mini-candle sparklines"><br><b>Sparklines</b> for token lists and cards: line, area, bars, mini candles.</td>
@@ -44,11 +52,11 @@ Written from scratch in TypeScript. No dependencies. About 50 KB gzipped for eve
 
 | Package | What it does |
 |---|---|
-| `@finmates/charts-core` | The engine: panes, price and time scales, 10 series types, crosshair, zoom and scroll, data loading, sparklines. Works without React. |
+| `@finmates/charts-core` | The engine: panes, price and time scales, 19 chart types, crosshair, zoom and scroll, data loading, alert and order lines, datafeed marks, bar replay, sparklines. Works without React. |
 | `@finmates/charts-indicators` | 33 indicators and a manager that keeps them up to date as new bars arrive. |
 | `@finmates/charts-drawings` | 20 drawing tools with select, move, edit, magnet, undo and redo. |
 | `@finmates/charts-crypto` | DeFi views: LP range band, liquidity and volume profiles, event markers, expected-move cone, option strikes, pool tick math. |
-| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars) and `<Sparkline>`. |
+| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<Sparkline>` and saved layouts. |
 
 ## Quick start
 
@@ -158,9 +166,11 @@ drawings.setTool('fibRetracement'); // the next clicks place it
 
 ## What's inside
 
-**Chart types:** candles, hollow candles, Heikin-Ashi, OHLC bars, line, step line, area, baseline, columns and dots.
+**Chart types (19):** bars, candles, hollow candles, volume candles (width follows volume), Heikin-Ashi, line, line with markers, step line, area, HLC area, baseline, columns, high-low and dots, plus the price-action types that ignore time: Renko, line break, Kagi, point & figure and range bars, each with its own box size, reversal or line count (auto by default from the ATR).
 
-**Scales:** regular, logarithmic and percent. Each pane has its own price scale, and volume can share the price pane on its own scale.
+**Scales:** regular, logarithmic, percent and indexed to 100. Each pane has its own price scale, and volume can share the price pane on its own scale.
+
+**Compare:** add any symbols from the datafeed on top of the main one. The chart switches to a percent scale, so each line shows its own change from the first visible bar.
 
 **Indicators (33):**
 
@@ -179,6 +189,44 @@ Indicator values are checked in tests against pandas reference results and a pub
 Drawings are stored as time and price, so they stay in place when you zoom, scroll or change the interval. They support a magnet to the candle's open, high, low or close (hold Ctrl to toggle it), locking, hiding, cloning, Delete to remove, and undo and redo with Ctrl+Z and Ctrl+Y.
 
 **Interaction:** drag to scroll with momentum, wheel or pinch to zoom, drag the price axis to stretch prices and the time axis to stretch time, double-click an axis to reset it, drag pane borders to resize, and use the keyboard to move around. Older history loads as you scroll back.
+
+## Alerts, orders and positions
+
+Give the chart labelled lines and handle what users do with them. The chart draws, the app decides.
+
+```tsx
+<FinmatesChart
+    priceLines={[
+        { id: 'a1', kind: 'alert', price: 40500, title: 'Alert', draggable: true, cancellable: true },
+        { id: 'o1', kind: 'order', price: 38200, title: 'Limit buy', quantity: '0.25', draggable: true, cancellable: true },
+        { id: 'p1', kind: 'position', price: 37900, title: 'Long', quantity: '0.40', text: '+$412.30', pnl: 412.3 },
+    ]}
+    onPriceLineMove={(line, price) => api.moveOrder(line.id, price)}
+    onPriceLineCancel={(line) => api.cancel(line.id)}
+    onCreateAlert={(price, symbol) => api.createAlert(symbol, price)}
+    {...rest}
+/>
+```
+
+`onCreateAlert` adds a bell to the toolbar and "Add alert at …" to the right-click menu and to horizontal lines.
+
+## Multi-chart layouts
+
+```tsx
+import { FinmatesMultiChart } from '@finmates/charts-react';
+
+<FinmatesMultiChart datafeed={myDatafeed} symbols={['BTC', 'ETH', 'SOL', 'AAPL']} layout="4" sync={{ crosshair: true, interval: true }} />
+```
+
+Layouts: 1, 2 side by side, 2 stacked, 3 (one large) and 4. Symbol, interval, crosshair and visible dates can follow the active chart.
+
+## Bar replay, layouts, marks and more
+
+- **Bar replay:** pick a bar and the chart hides everything after it, then plays the bars back one by one (0.5 to 10 bars a second) or step by step. Indicators update as bars appear. Live data keeps arriving in the background and is shown again on "Back to live".
+- **Saved layouts:** pass a `layoutStore` to get a layouts menu (save, load, overwrite, delete). `localLayoutStore()` keeps them in the browser; implement the four-method `LayoutStore` interface to keep them on your server per user.
+- **Marks:** if the datafeed has `getMarks`, its trades, news and alerts appear on the bars with hover text.
+- **Go to date:** jumps to any date and loads older history on the way.
+- **Right-click menus:** on the chart (add alert, horizontal line, copy price, reset view), on drawings (clone, lock, hide, bring to front, delete) and on indicator panes (settings, hide, remove).
 
 ## Crypto and DeFi
 
@@ -212,7 +260,7 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 <FinmatesChart initialState={savedState} onStateChange={save} {...rest} />
 ```
 
-`ChartState` is plain JSON: `{ symbol, interval, chartType, scaleMode, timeZone, indicators, drawings }`. Store it in localStorage or on your server, per user and per symbol.
+`ChartState` is plain JSON: `{ symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings }`. Store it in localStorage or on your server, per user and per symbol. The component's ref also has `setState(state)` and `goTo(time)`.
 
 ## Run the demo
 
@@ -220,8 +268,8 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 git clone https://github.com/sigachev/finmates-charts.git
 cd finmates-charts
 npm install
-npm run dev        # http://127.0.0.1:5173, add ?demo=lp for the liquidity pool view
-npm test           # engine, indicators, drawings, DeFi math
+npm run dev        # http://127.0.0.1:5173 · ?demo=lp liquidity pool · ?demo=multi four charts · ?theme=light
+npm test           # engine, chart types, indicators, drawings, DeFi math
 npm run build
 ```
 
@@ -232,10 +280,9 @@ Current Chrome, Edge, Firefox and Safari, on desktop and mobile. Uses Canvas 2D,
 ## Roadmap
 
 - Publish to npm
-- More indicators and drawing tools (pitchfork, Gann, Elliott waves, regression channel)
-- Comparing symbols on one chart, and bars by volume, range or Renko
-- Price alerts drawn on the chart
-- Replay mode for practicing on past data
+- More drawing tools (pitchfork, Gann, Elliott waves, regression channel, Fibonacci extension)
+- A style panel for drawings (fills, fonts, Fibonacci levels)
+- Indicators in a Web Worker for very long histories
 
 Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues).
 
