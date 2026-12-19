@@ -71,7 +71,13 @@ export function renderSeries(series: Series, rc: RenderContext): void {
 }
 
 function scaleFor(series: Series, rc: RenderContext): PriceScale {
-    return series.options.scale === 'overlay' ? series.overlayScale : rc.ps;
+    const ps = series.options.scale === 'overlay' ? series.overlayScale : rc.ps;
+    const f = series.scaleFactor;
+    if (f === 1) return ps;
+    // Compared symbols are drawn scaled to the main series' start.
+    const scaled = Object.create(ps) as PriceScale;
+    scaled.priceToY = (price: number) => ps.priceToY(price * f);
+    return scaled;
 }
 
 function drawCandles(series: Series, rc: RenderContext, hollow: boolean): void {

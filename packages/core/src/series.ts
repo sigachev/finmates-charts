@@ -30,6 +30,8 @@ export interface SeriesOptions {
     format?: 'price' | 'volume' | 'percent';
     /** Shown in the legend. */
     legend: boolean;
+    /** A compared symbol: drawn relative to the main series (see scaleFactor). */
+    compare?: boolean;
     /** Box size, reversal and lines for Renko, Kagi, point & figure, line break and range bars. */
     brick: BrickOptions;
 }
@@ -48,6 +50,11 @@ export class Series {
     /** Set by the chart: called after data or options change. */
     onChange?: (series: Series, kind: 'data' | 'update' | 'options') => void;
 
+    /**
+     * Compare series are multiplied by this so they start where the main series starts in the visible
+     * range; with a percent or indexed scale that shows each one's own change. Set by the chart.
+     */
+    scaleFactor = 1;
     /** Box size in use for Renko, Kagi, point & figure and range bars (the 'auto' value resolved). */
     brickBox = 0;
     private raw: SeriesPoint[] = [];

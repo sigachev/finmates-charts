@@ -23,6 +23,7 @@ export class PriceScale {
         switch (this.mode) {
             case 'log': return Math.log10(Math.max(price, 1e-12));
             case 'percent': return this.base ? (price / this.base - 1) * 100 : 0;
+            case 'indexed': return this.base ? (price / this.base) * 100 : 0;
             default: return price;
         }
     }
@@ -31,6 +32,7 @@ export class PriceScale {
         switch (this.mode) {
             case 'log': return Math.pow(10, v);
             case 'percent': return this.base * (1 + v / 100);
+            case 'indexed': return (this.base * v) / 100;
             default: return v;
         }
     }
@@ -121,6 +123,7 @@ export class PriceScale {
             const v = this.transform(price);
             return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
         }
+        if (this.mode === 'indexed') return this.transform(price).toFixed(2);
         return formatPrice(price, precision);
     }
 }

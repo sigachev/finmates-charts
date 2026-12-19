@@ -48,7 +48,8 @@ export const OHLC_TYPES: readonly SeriesType[] = [
 /** Types that build their own bars from price moves, so the time axis follows those bars. */
 export const PRICE_ACTION_TYPES: readonly SeriesType[] = ['renko', 'lineBreak', 'kagi', 'pointFigure', 'range'];
 
-export type PriceScaleMode = 'normal' | 'log' | 'percent';
+/** 'indexed' = the first visible value is 100 (comparing symbols). */
+export type PriceScaleMode = 'normal' | 'log' | 'percent' | 'indexed';
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
 

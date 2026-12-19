@@ -57,6 +57,8 @@ export interface ChartState {
     brick?: Partial<BrickOptions>;
     scaleMode: PriceScaleMode;
     timeZone: TimeZoneMode;
+    /** Symbols drawn on top of the main one for comparison. */
+    compare?: string[];
     indicators: IndicatorState[];
     drawings: Drawing[];
 }
@@ -112,7 +114,15 @@ const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
 const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
 
 type Menu = { kind: 'type' | 'interval' | 'settings' | 'tools' | 'color'; anchor: HTMLElement; group?: ToolDef['group'] } | null;
-type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | null;
+type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | { kind: 'compare' } | null;
+
+const COMPARE_COLORS = ['#ff9800', '#9c27b0', '#00bcd4', '#e91e63', '#8bc34a', '#795548'];
+
+export interface CompareEntry {
+    symbol: string;
+    color: string;
+    series: Series;
+}
 
 export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>(function FinmatesChart(props, ref) {
     const {
@@ -138,6 +148,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [chartType, setChartType] = useState<SeriesType>(init?.chartType ?? props.chartType ?? 'candles');
     const [scaleMode, setScaleMode] = useState<PriceScaleMode>(init?.scaleMode ?? 'normal');
     const [brick, setBrick] = useState<Partial<BrickOptions>>(init?.brick ?? {});
+    const [compare, setCompare] = useState<string[]>(init?.compare ?? []);
+    const compareRef = useRef(new Map<string, { series: Series; feed: DataController; color: string }>());
+    const [compareEntries, setCompareEntries] = useState<CompareEntry[]>([]);
     const [tzChoice, setTzChoice] = useState<TimeZoneMode | 'exchange'>(init?.timeZone ?? props.timeZone ?? 'local');
     const [status, setStatus] = useState<DataStatus | null>(null);
     const [menu, setMenu] = useState<Menu>(null);
@@ -241,6 +254,44 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         void parts.current.feed.load(symbol, interval);
     }, [chart, symbol, interval]);
 
+    // Compared symbols: one line and one data controller each, reloaded when the interval changes.
+    useEffect(() => {
+        if (!chart) return;
+        const map = compareRef.current;
+        for (const [sym, c] of map) {
+            if (!compare.includes(sym)) {
+                c.feed.destroy();
+                chart.mainPane.removeSeries(c.series);
+                map.delete(sym);
+            }
+        }
+        compare.forEach((sym) => {
+            let c = map.get(sym);
+            if (!c) {
+                const used = new Set([...map.values()].map((x) => x.color));
+                const color = COMPARE_COLORS.find((x) => !used.has(x)) ?? COMPARE_COLORS[map.size % COMPARE_COLORS.length];
+                const series = chart.mainPane.addSeries('line', { compare: true, color, lineWidth: 1.5, title: sym, priceLineVisible: false });
+                c = { series, feed: new DataController(chart, series, datafeed, 500, false), color };
+                map.set(sym, c);
+            }
+            void c.feed.load(sym, interval);
+        });
+        setCompareEntries([...map.entries()].map(([sym, c]) => ({ symbol: sym, color: c.color, series: c.series })));
+    }, [chart, compare, interval, datafeed]);
+
+    useEffect(
+        () => () => {
+            for (const c of compareRef.current.values()) c.feed.destroy();
+            compareRef.current.clear();
+        },
+        [chart],
+    );
+
+    useEffect(() => {
+        if (compare.length && scaleMode === 'normal') setScaleMode('percent');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [compare.length]);
+
     useEffect(() => {
         if (parts.current) parts.current.drawings.magnet = magnet;
     }, [chart, magnet]);
@@ -249,8 +300,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const getState = useCallback((): ChartState | null => {
         const p = parts.current;
         if (!p) return null;
-        return { version: 1, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
-    }, [symbol, interval, chartType, brick, scaleMode, tzChoice]);
+        return { version: 1, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, compare, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
+    }, [symbol, interval, chartType, brick, scaleMode, tzChoice, compare]);
 
     useEffect(() => {
         if (!onStateChange || !chart || !parts.current) return;
@@ -351,6 +402,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     )}
                     <span className="fmc-sep" />
                     <IconButton icon={chartType} title={`Chart type: ${typeDef.label}`} onClick={(e) => openMenu('type', e)} />
+                    <IconButton icon="plus" title="Compare symbol" disabled={!datafeed.searchSymbols} onClick={() => setDialog({ kind: 'compare' })} />
                     <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'indicators' })}>
                         {Icons.indicators}
                         <span className="fmc-hide-sm">Indicators</span>
@@ -400,6 +452,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             indicators={parts.current.indicators}
                             title={status?.symbol?.name ?? symbol}
                             interval={resolutionLabel(interval)}
+                            compare={compareEntries}
+                            onRemoveCompare={(sym) => setCompare((c) => c.filter((x) => x !== sym))}
                             exchange={status?.symbol?.exchange}
                             onSettings={(uid) => setDialog({ kind: 'indicatorSettings', uid })}
                         />
@@ -529,8 +583,13 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 </>
                             )}
                             <div className="fmc-group">Price scale</div>
-                            {(['normal', 'log', 'percent'] as PriceScaleMode[]).map((m) => (
-                                <MenuItem key={m} label={m === 'normal' ? 'Regular' : m === 'log' ? 'Logarithmic' : 'Percent'} on={scaleMode === m} onClick={() => setScaleMode(m)} />
+                            {(['normal', 'log', 'percent', 'indexed'] as PriceScaleMode[]).map((m) => (
+                                <MenuItem
+                                    key={m}
+                                    label={{ normal: 'Regular', log: 'Logarithmic', percent: 'Percent', indexed: 'Indexed to 100' }[m]}
+                                    on={scaleMode === m}
+                                    onClick={() => setScaleMode(m)}
+                                />
                             ))}
                             <div className="fmc-group">Time zone</div>
                             {TIME_ZONES.filter((z) => z.value !== 'exchange' || status?.symbol?.timezone).map((z) => (
@@ -592,6 +651,18 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 />
             )}
             {dialog?.kind === 'symbol' && <SymbolSearch datafeed={datafeed} onPick={changeSymbol} onClose={() => setDialog(null)} />}
+            {dialog?.kind === 'compare' && (
+                <SymbolSearch
+                    title="Compare symbol"
+                    datafeed={datafeed}
+                    onPick={(sym) => {
+                        const up = sym.toUpperCase();
+                        if (up !== symbol.toUpperCase()) setCompare((c) => (c.includes(up) ? c : [...c, up].slice(0, COMPARE_COLORS.length)));
+                        setDialog(null);
+                    }}
+                    onClose={() => setDialog(null)}
+                />
+            )}
         </div>
     );
 });

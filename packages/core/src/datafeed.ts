@@ -69,6 +69,8 @@ export class DataController {
         private readonly series: Series,
         private readonly datafeed: Datafeed,
         private readonly pageSize = 500,
+        /** false for compared symbols: they don't set the chart's interval or scroll it. */
+        private readonly drivesChart = true,
     ) {
         this.status = { loading: false, error: null, noMore: false, symbol: null, resolution: '1D' };
         this.offHistory = chart.on('needHistory', () => void this.loadMore());
@@ -96,10 +98,10 @@ export class DataController {
             const { bars, noMore } = await this.datafeed.getBars(info.symbol, base, now, this.pageSize * ratio);
             if (gen !== this.generation) return;
             this.baseBars = bars;
-            this.chart.applyOptions({ interval: resolutionSeconds(resolution) });
+            if (this.drivesChart) this.chart.applyOptions({ interval: resolutionSeconds(resolution) });
             if (info.precision !== undefined) this.series.applyOptions({ precision: info.precision });
             this.series.setData(base === resolution ? bars : aggregateBars(bars, resolution));
-            this.chart.timeScale.scrollToRealtime();
+            if (this.drivesChart) this.chart.timeScale.scrollToRealtime();
             this.setStatus({ loading: false, noMore });
             if (this.datafeed.subscribeBars) {
                 this.unsub = this.datafeed.subscribeBars(info.symbol, base, (bar) => {

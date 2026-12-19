@@ -427,23 +427,32 @@ export class Chart extends Emitter<ChartEvents> {
             let min = Infinity;
             let max = -Infinity;
             let base: number | undefined;
+            const firstVisible = (s: Series) => {
+                for (let i = Math.max(0, from); i <= to; i++) {
+                    const p = s.at(i);
+                    if (p) return Series.valueOf(p);
+                }
+                return undefined;
+            };
+            const relative = ps.mode === 'percent' || ps.mode === 'indexed';
             for (const s of pane.series) {
+                if (!s.options.compare && s.options.scale !== 'overlay' && base === undefined && s.options.visible) base = firstVisible(s);
+            }
+            for (const s of pane.series) {
+                s.scaleFactor = 1;
+                if (s.options.compare && relative && base !== undefined) {
+                    const v = firstVisible(s);
+                    if (v) s.scaleFactor = base / v;
+                }
                 if (!s.options.visible) continue;
-                const mm = s.minMax(from, to);
-                if (!mm) continue;
+                const raw = s.minMax(from, to);
+                if (!raw) continue;
+                const mm = { min: raw.min * s.scaleFactor, max: raw.max * s.scaleFactor };
                 if (s.options.scale === 'overlay') {
                     s.overlayScale.fit(Math.min(0, mm.min), mm.max, true);
                     continue;
                 }
-                if (base === undefined) {
-                    for (let i = from; i <= to; i++) {
-                        const p = s.at(i);
-                        if (p) {
-                            base = Series.valueOf(p);
-                            break;
-                        }
-                    }
-                }
+                if (base === undefined) base = firstVisible(s);
                 min = Math.min(min, mm.min);
                 max = Math.max(max, mm.max);
             }
@@ -578,7 +587,7 @@ export class Chart extends Emitter<ChartEvents> {
         const last = s.lastPoint();
         if (!last) return;
         const scale = s.options.scale === 'overlay' ? s.overlayScale : v.ps;
-        const y = crisp(scale.priceToY(Series.valueOf(last)), this.dpr);
+        const y = crisp(scale.priceToY(Series.valueOf(last) * s.scaleFactor), this.dpr);
         const { ctx } = v;
         ctx.strokeStyle = this.seriesColor(s, last);
         setLineStyle(ctx, 'dotted', 1);
@@ -620,7 +629,7 @@ export class Chart extends Emitter<ChartEvents> {
             if (!s.options.visible || !s.options.lastValueVisible) continue;
             const last = s.lastPoint();
             if (!last) continue;
-            const value = Series.valueOf(last);
+            const value = Series.valueOf(last) * s.scaleFactor;
             const scale = s.options.scale === 'overlay' ? s.overlayScale : ps;
             const text = s.options.format === 'volume'
                 ? formatVolume(value)

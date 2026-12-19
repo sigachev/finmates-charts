@@ -145,7 +145,7 @@ export function IndicatorSettings({
     );
 }
 
-export function SymbolSearch({ datafeed, onPick, onClose }: { datafeed: Datafeed; onPick: (symbol: string) => void; onClose: () => void }) {
+export function SymbolSearch({ datafeed, onPick, onClose, title = 'Symbol search' }: { datafeed: Datafeed; onPick: (symbol: string) => void; onClose: () => void; title?: string }) {
     const [q, setQ] = useState('');
     const [results, setResults] = useState<SymbolInfo[]>([]);
     const [focus, setFocus] = useState(0);
@@ -164,7 +164,7 @@ export function SymbolSearch({ datafeed, onPick, onClose }: { datafeed: Datafeed
         };
     }, [q, datafeed]);
     return (
-        <Modal title="Symbol search" onClose={onClose}>
+        <Modal title={title} onClose={onClose}>
             <input
                 className="fmc-input"
                 autoFocus

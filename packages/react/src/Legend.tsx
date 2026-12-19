@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatVolume, type Chart, type Pane, type Series } from '@finmates/charts-core';
+import { formatPrice, formatVolume, type Chart, type Pane, type Series } from '@finmates/charts-core';
 import type { IndicatorInstance, IndicatorManager } from '@finmates/charts-indicators';
 import { IconButton } from './ui';
 
@@ -11,10 +11,12 @@ interface Props {
     interval: string;
     exchange?: string;
     onSettings: (uid: string) => void;
+    compare?: { symbol: string; color: string; series: Series }[];
+    onRemoveCompare?: (symbol: string) => void;
 }
 
 /** Symbol, OHLC and indicator values at the crosshair (or the last bar), one block per pane. */
-export function Legend({ chart, price, indicators, title, interval, exchange, onSettings }: Props) {
+export function Legend({ chart, price, indicators, title, interval, exchange, onSettings, compare = [], onRemoveCompare }: Props) {
     const [index, setIndex] = useState<number | null>(null);
     const [, setTick] = useState(0);
 
@@ -43,7 +45,9 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
     const i = index === null || index > last ? last : Math.max(0, index);
     const bar = price.at(i);
     const prev = price.at(i - 1);
-    const fmt = (v: number) => (isFinite(v) ? chart.mainPane.priceScale.format(v) : '—');
+    const ps = chart.mainPane.priceScale;
+    // The legend always shows prices, also when the axis shows percent or an index.
+    const fmt = (v: number) => (!isFinite(v) ? '—' : ps.mode === 'percent' || ps.mode === 'indexed' ? formatPrice(v, price.options.precision) : ps.format(v));
     const close = bar ? ('close' in bar ? bar.close : bar.value) : NaN;
     const prevClose = prev ? ('close' in prev ? prev.close : prev.value) : NaN;
     const change = close - prevClose;
@@ -107,6 +111,40 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                                 )}
                             </div>
                         )}
+                        {isMain &&
+                            compare.map((c) => {
+                                const p = c.series.at(i);
+                                const v = p ? ('close' in p ? p.close : p.value) : NaN;
+                                const first = (() => {
+                                    const { from } = chart.timeScale.visibleRange();
+                                    for (let k = Math.max(0, from); k <= i; k++) {
+                                        const q = c.series.at(k);
+                                        if (q) return 'close' in q ? q.close : q.value;
+                                    }
+                                    return NaN;
+                                })();
+                                const ch = ((v - first) / first) * 100;
+                                return (
+                                    <div key={c.symbol} className="fmc-lrow">
+                                        <span style={{ width: 8, height: 8, borderRadius: 4, background: c.color, display: 'inline-block' }} />
+                                        <span>{c.symbol}</span>
+                                        <span className="fmc-num" style={{ color: c.color }}>
+                                            {isFinite(v) ? formatPrice(v) : '—'}
+                                        </span>
+                                        {isFinite(ch) && (
+                                            <span className={`fmc-num ${ch >= 0 ? 'fmc-up' : 'fmc-down'}`}>
+                                                {ch >= 0 ? '+' : ''}
+                                                {ch.toFixed(2)}%
+                                            </span>
+                                        )}
+                                        {onRemoveCompare && (
+                                            <span className="fmc-lbtns">
+                                                <IconButton icon="close" title={`Remove ${c.symbol}`} onClick={() => onRemoveCompare(c.symbol)} />
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            })}
                         {content}
                     </div>
                 );
