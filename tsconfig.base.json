@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "esModuleInterop": true,
+    "baseUrl": ".",
+    "paths": {
+      "@finmates/charts-core": ["packages/core/src/index.ts"],
+      "@finmates/charts-indicators": ["packages/indicators/src/index.ts"],
+      "@finmates/charts-drawings": ["packages/drawings/src/index.ts"],
+      "@finmates/charts-react": ["packages/react/src/index.ts"]
+    }
+  }
+}
