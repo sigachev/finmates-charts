@@ -43,6 +43,16 @@ export interface TimeChartSeries {
     hidden?: boolean;
 }
 
+/** A shaded range of values across the whole chart. */
+export interface TimeChartBand {
+    from: number;
+    to: number;
+    /** Fill colour (give it its own transparency). */
+    color: string;
+    /** Colour of the two edges; none when omitted. */
+    border?: string;
+}
+
 /** What is under the pointer: the time and each series' value there (by series id). */
 export interface TimeChartHover {
     time: Time;
@@ -57,9 +67,14 @@ export interface TimeChartProps {
     themeOverrides?: Partial<ChartTheme>;
     /** Arrows or lettered dots on dates (deposits, trades, range changes). */
     marks?: readonly BarMark[];
-    /** Horizontal lines with a label (a range edge, an average cost, an alert). */
+    /** Horizontal lines with a label (a range edge, an average cost, an alert). They always stay in view. */
     lines?: readonly PriceLine[];
+    /** A draggable line was released at a new price. */
     onLineMove?: (line: PriceLine, price: number) => void;
+    /** While a line is being dragged (for live numbers next to the chart). The price axis holds still meanwhile. */
+    onLineDrag?: (line: PriceLine, price: number) => void;
+    /** Shaded price ranges behind the series (a liquidity range, a target zone). */
+    bands?: readonly TimeChartBand[];
     /** Text for values on the axis and its labels, e.g. (v) => `$${Math.round(v)}`. */
     format?: (value: number) => string;
     scaleMode?: PriceAxisMode;
@@ -114,6 +129,8 @@ export function TimeChart({
     marks,
     lines,
     onLineMove,
+    onLineDrag,
+    bands,
     format,
     scaleMode = 'normal',
     timeZone = 'UTC',
@@ -135,6 +152,13 @@ export function TimeChart({
     hoverRef.current = onHover;
     const moveRef = useRef(onLineMove);
     moveRef.current = onLineMove;
+    const linesRef = useRef(lines);
+    linesRef.current = lines;
+    const dragRef = useRef(onLineDrag);
+    dragRef.current = onLineDrag;
+    const bandsRef = useRef(bands);
+    bandsRef.current = bands;
+    const dragging = useRef(false);
     // Keyed by content: an inline `themeOverrides={{...}}` must not rebuild the chart's theme on every render.
     const overridesKey = JSON.stringify(themeOverrides ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,8 +172,51 @@ export function TimeChart({
         chartRef.current = chart;
         extras.current = {
             marks: new MarksLayer(chart),
-            lines: new PriceLines(chart, { onMove: (line, price) => moveRef.current?.(line, price) }),
+            lines: new PriceLines(chart, {
+                onMove: (line, price) => moveRef.current?.(line, price),
+                onDrag: (line, price) => {
+                    // The scale holds still during a drag, or the line would run away from the pointer.
+                    dragging.current = true;
+                    chart.mainPane.priceAxis.autoFit = false;
+                    dragRef.current?.(line, price);
+                },
+            }),
         };
+        const release = () => {
+            if (!dragging.current) return;
+            dragging.current = false;
+            chart.mainPane.priceAxis.autoFit = true;
+            chart.invalidate();
+        };
+        window.addEventListener('pointerup', release);
+        window.addEventListener('pointercancel', release);
+        chart.mainPane.addLayer({
+            depth: 'under',
+            draw: (v) => {
+                for (const b of bandsRef.current ?? []) {
+                    const y1 = v.ps.priceToY(Math.max(b.from, b.to));
+                    const y2 = v.ps.priceToY(Math.min(b.from, b.to));
+                    v.ctx.fillStyle = b.color;
+                    v.ctx.fillRect(0, y1, v.width, y2 - y1);
+                    if (!b.border) continue;
+                    v.ctx.fillStyle = b.border;
+                    v.ctx.fillRect(0, Math.round(y1), v.width, 1);
+                    v.ctx.fillRect(0, Math.round(y2), v.width, 1);
+                }
+            },
+            autoscaleRange: () => {
+                const all = (bandsRef.current ?? []).flatMap((b) => [b.from, b.to]).filter((x) => isFinite(x));
+                return all.length ? { min: Math.min(...all), max: Math.max(...all) } : null;
+            },
+        });
+        // The lines count when the price axis fits itself, so a range edge far from the data is still shown.
+        chart.mainPane.addLayer({
+            draw: () => undefined,
+            autoscaleRange: () => {
+                const prices = (linesRef.current ?? []).map((l) => l.price).filter((v) => isFinite(v));
+                return prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null;
+            },
+        });
         const off = chart.on('hover', (h) => {
             const cb = hoverRef.current;
             if (!cb) return;
@@ -174,6 +241,8 @@ export function TimeChart({
         const known = made.current;
         return () => {
             off();
+            window.removeEventListener('pointerup', release);
+            window.removeEventListener('pointercancel', release);
             extras.current?.marks.destroy();
             extras.current?.lines.destroy();
             extras.current = null;
@@ -189,12 +258,19 @@ export function TimeChart({
         chartRef.current?.configure({ theme: t, timeZone, interval, grid, scroll: interactive, fitAll: !interactive });
     }, [t, timeZone, interval, grid, interactive]);
 
+    // The newest `format` is always used, without redoing anything when an inline function changes identity.
+    const formatRef = useRef(format);
+    formatRef.current = format;
+    const hasFormat = !!format;
     useEffect(() => {
         const chart = chartRef.current;
         if (!chart) return;
-        chart.mainPane.priceAxis.formatter = format;
-        chart.setPriceAxisMode(scaleMode);
-    }, [format, scaleMode]);
+        chart.mainPane.priceAxis.formatter = hasFormat ? (v) => (formatRef.current ? formatRef.current(v) : String(v)) : undefined;
+        chart.invalidate();
+    }, [hasFormat]);
+    useEffect(() => {
+        chartRef.current?.setPriceAxisMode(scaleMode);
+    }, [scaleMode]);
 
     useEffect(() => {
         const chart = chartRef.current;
@@ -225,7 +301,7 @@ export function TimeChart({
             chart.mainPane.dropSeries(s);
             known.delete(id);
         }
-        chart.mainPane.priceAxis.autoFit = true;
+        if (!dragging.current) chart.mainPane.priceAxis.autoFit = true;
         if (interactive) chart.timeAxis.showAll();
         chart.invalidate();
     }, [series, t, from, to, interactive]);
@@ -235,7 +311,12 @@ export function TimeChart({
     }, [marks]);
     useEffect(() => {
         extras.current?.lines.setLines([...(lines ?? [])]);
-    }, [lines]);
+        const chart = chartRef.current;
+        if (chart) {
+            if (!dragging.current) chart.mainPane.priceAxis.autoFit = true;
+            chart.invalidate();
+        }
+    }, [lines, bands]);
 
     return <div ref={host} className={className} role="img" aria-label={label} style={{ width: '100%', height, position: 'relative', ...style }} />;
 }

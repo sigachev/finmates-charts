@@ -49,6 +49,18 @@ export function TimeDemo({ theme }: { theme: 'dark' | 'light' }) {
         ],
         [days],
     );
+    // A range the reader can drag, like a liquidity range on a pool's price history.
+    const mid = days[days.length - 1].close;
+    const [range, setRange] = useState({ lo: mid * 0.94, hi: mid * 1.05 });
+    const price = useMemo<TimeChartSeries[]>(() => [{ id: 'price', type: 'area', data: days.map((d) => ({ time: d.time, value: d.close })) }], [days]);
+    const edges = useMemo<PriceLine[]>(
+        () => [
+            { id: 'hi', kind: 'custom', price: range.hi, title: `Max ${Math.round(range.hi)}`, draggable: true, color: '#2688eb' },
+            { id: 'lo', kind: 'custom', price: range.lo, title: `Min ${Math.round(range.lo)}`, draggable: true, color: '#2688eb' },
+        ],
+        [range],
+    );
+    const dragEdge = (line: PriceLine, v: number) => setRange((r) => (line.id === 'lo' ? { lo: Math.min(v, r.hi * 0.999), hi: r.hi } : { lo: r.lo, hi: Math.max(v, r.lo * 1.001) }));
     const bg = theme === 'dark' ? '#141518' : '#ffffff';
     const card = { background: bg, borderRadius: 12, padding: 16 } as const;
     return (
@@ -59,6 +71,25 @@ export function TimeDemo({ theme }: { theme: 'dark' | 'light' }) {
                 </div>
                 <div data-testid="time-value">
                     <TimeChart series={value} marks={marks} lines={lines} format={usd} theme={theme} themeOverrides={{ background: 'transparent' }} height={260} onHover={setHover} label="Value and money put in" />
+                </div>
+            </div>
+            <div style={{ ...card, gridColumn: '1 / -1' }}>
+                <div data-testid="time-range" style={{ fontSize: 13, color: muted }}>
+                    Range {Math.round(range.lo)} to {Math.round(range.hi)}. Drag Min or Max.
+                </div>
+                <div data-testid="time-band">
+                    <TimeChart
+                        series={price}
+                        lines={edges}
+                        bands={[{ from: range.lo, to: range.hi, color: 'rgba(38,136,235,0.12)' }]}
+                        onLineDrag={dragEdge}
+                        onLineMove={dragEdge}
+                        format={usd}
+                        theme={theme}
+                        themeOverrides={{ background: 'transparent' }}
+                        height={220}
+                        label="Price with a range"
+                    />
                 </div>
             </div>
             <div style={card} data-testid="time-months">

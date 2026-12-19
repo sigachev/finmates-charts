@@ -468,6 +468,38 @@ test.describe('other pages', () => {
         expect(errors).toEqual([]);
     });
 
+    test('plain time charts: a range edge can be dragged and the scale holds still meanwhile', async ({ page }) => {
+        const errors = watchErrors(page);
+        await page.goto('/?demo=time');
+        await page.waitForTimeout(800);
+        const text = page.getByTestId('time-range');
+        const before = await text.textContent();
+        const fm = await page.evaluate(() => {
+            const host = document.querySelector('[data-testid="time-band"] > div')!;
+            const r = host.getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height };
+        });
+        // Find the Max line: scan down the middle until the cursor says it can be dragged.
+        let y = -1;
+        for (let k = 4; k < fm.h - 30; k += 2) {
+            await page.mouse.move(fm.x + fm.w * 0.3, fm.y + k);
+            const cursor = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="time-band"] canvas:last-of-type')!).cursor);
+            if (cursor === 'ns-resize') {
+                y = fm.y + k;
+                break;
+            }
+        }
+        expect(y).toBeGreaterThan(0);
+        await page.mouse.down();
+        await page.mouse.move(fm.x + fm.w * 0.3, y - 12, { steps: 4 });
+        const during = await text.textContent();
+        await page.mouse.up();
+        expect(during).not.toBe(before);
+        const max = (t: string | null) => Number(/to (\d+)/.exec(t ?? '')![1]);
+        expect(max(during)).toBeGreaterThan(max(before));
+        expect(errors).toEqual([]);
+    });
+
     test('100,000 bars with five indicators stay fast', async ({ page }) => {
         await page.goto('/?demo=lp');
         await page.evaluate(() => {
