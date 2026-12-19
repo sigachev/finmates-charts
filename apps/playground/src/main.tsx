@@ -44,6 +44,9 @@ function App() {
     );
     useEffect(() => void Object.assign(window, { signals }), [signals]);
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
+    // ?view=simple opens the short toolbar; the chart can also fill the window (kept here, as an app would).
+    const [mode, setMode] = useState<'simple' | 'advanced'>(params.get('view') === 'simple' ? 'simple' : 'advanced');
+    const [expanded, setExpanded] = useState(false);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
     const rows = useMemo(
@@ -89,6 +92,16 @@ function App() {
                     onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                    {...(params.has('view')
+                        ? {
+                              mode,
+                              onModeChange: setMode,
+                              defaultRange: mode === 'simple' && !initial ? '1M' : undefined,
+                              expanded,
+                              onExpandedChange: setExpanded,
+                              expandedHeader: <strong>{symbol} · demo data</strong>,
+                          }
+                        : {})}
                     onMount={(api) => void Object.assign(window, { fm: api })}
                     layoutStore={layouts}
                     priceLines={symbol === 'BTC' ? lines : []}

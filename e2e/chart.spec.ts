@@ -427,6 +427,80 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
+    test('simple view: a short toolbar, and Advanced brings every tool back without reloading', async ({ page }) => {
+        const errors = await open(page, '?fresh&view=simple');
+        const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        for (const r of ['1D', '1W', '1M', '1Y', 'All']) await expect(bar.getByRole('button', { name: r, exact: true })).toBeVisible();
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
+        await expect(page.getByRole('toolbar', { name: 'Date range and price scale' })).toHaveCount(0);
+        await expect(bar.getByRole('button', { name: 'Indicators' })).toHaveCount(0);
+        // A fresh simple chart opens on the last month.
+        await expect(bar.getByRole('button', { name: '1M', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        const days = () =>
+            page.evaluate(() => {
+                const { chart, price } = (window as any).fm;
+                const d = price.getData();
+                const w = chart.timeAxis.barWindow();
+                return (d[Math.min(d.length - 1, Math.ceil(w.to))].time - d[Math.max(0, Math.floor(w.from))].time) / 86400;
+            });
+        await expect.poll(days).toBeGreaterThan(24);
+        expect(await days()).toBeLessThan(36);
+
+        // Line and candles.
+        await bar.getByRole('button', { name: 'Line' }).click();
+        expect(await page.evaluate(() => (window as any).fm.price.type)).toBe('area');
+        await bar.getByRole('button', { name: 'Candles' }).click();
+        expect(await page.evaluate(() => (window as any).fm.price.type)).toBe('candles');
+
+        // Advanced: same chart object, all tools; Simple goes back.
+        await page.evaluate(() => ((window as any).sameChart = (window as any).fm.chart));
+        await bar.getByRole('button', { name: 'Advanced' }).click();
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Indicators' })).toBeVisible();
+        expect(await page.evaluate(() => (window as any).sameChart === (window as any).fm.chart)).toBe(true);
+        expect(await page.evaluate(() => (window as any).fm.indicators.list().length)).toBe(3);
+        await page.getByRole('button', { name: 'Simple' }).click();
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
+        // What was added in Advanced stays on the chart.
+        await expect(page.locator('.fmc-legend', { hasText: 'RSI' })).toBeVisible();
+        expect(errors).toEqual([]);
+    });
+
+    test('expand: the chart fills the window in the view it was in, Esc closes it', async ({ page }) => {
+        const errors = await open(page, '?fresh&view=simple');
+        const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());
+        const before = await size();
+        await page.getByRole('button', { name: 'Open the chart large' }).click();
+        await expect(page.locator('.fmc.fmc-fill')).toBeVisible();
+        const vp = page.viewportSize()!;
+        const big = await size();
+        expect(big.width).toBe(vp.width);
+        expect(big.height).toBe(vp.height);
+        await expect(page.locator('.fmc-xhead')).toContainText('demo data');
+        // Still the simple view; Advanced is one click away and stays on after closing.
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
+        await page.getByRole('button', { name: 'Advanced' }).click();
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
+        await page.getByRole('button', { name: 'Simple' }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.fmc.fmc-fill')).toHaveCount(0);
+        const after = await size();
+        expect(after.width).toBe(before.width);
+        await expect(page.getByRole('button', { name: 'Open the chart large' })).toBeVisible();
+        expect(errors).toEqual([]);
+    });
+
+    test('simple view on a phone: the toolbar fits without scrolling', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 760 });
+        const errors = await open(page, '?fresh&view=simple');
+        const fits = await page.evaluate(() => {
+            const el = document.querySelector('.fmc-top')!;
+            return el.scrollWidth <= el.clientWidth + 1;
+        });
+        expect(fits).toBe(true);
+        expect(errors).toEqual([]);
+    });
+
     test('full screen: the browser\'s own, or filling the window where there is none (iPhone)', async ({ page }) => {
         const errors = await open(page);
         const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());

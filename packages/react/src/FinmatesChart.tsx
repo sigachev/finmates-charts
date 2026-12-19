@@ -128,6 +128,24 @@ export interface FinmatesChartProps {
     signalExtras?: ReactNode;
     /** Shows a share button; you get a picture of the chart and its state (symbol, interval, indicators, drawings). */
     onShare?: (share: { picture: Blob | null; state: ChartState | null }) => void;
+    /**
+     * 'simple': a few date ranges, candles or a line, and the buttons you gave callbacks for (signal, alert,
+     * share). No drawing tools, indicators menu or scale row. 'advanced' (default): everything. The same
+     * chart is behind both, so drawings and indicators stay on screen when the view changes.
+     */
+    mode?: 'simple' | 'advanced';
+    /** Shows the Advanced / Simple button; keep `mode` in your app. */
+    onModeChange?: (mode: 'simple' | 'advanced') => void;
+    /** The date range a fresh chart (no saved state) opens with in the simple view, e.g. '1M'. */
+    defaultRange?: string;
+    /**
+     * The chart fills the browser window (kept in your app). With `onExpandedChange` the expand button asks
+     * your app for it, and real full screen becomes a second button inside the expanded chart.
+     */
+    expanded?: boolean;
+    onExpandedChange?: (expanded: boolean) => void;
+    /** Shown above the toolbar while the chart fills the window: a title, the price, your own buttons. */
+    expandedHeader?: ReactNode;
     /** Where named indicator sets are kept (default: this browser). */
     indicatorSetStore?: IndicatorSetStore;
     /** Date range buttons and scale switches under the chart. Default true. */
@@ -176,6 +194,14 @@ const RANGES: { id: string; title: string; days: number | null }[] = [
     { id: 'YTD', title: 'This year so far', days: 0 },
     { id: '1Y', title: 'Last year', days: 365 },
     { id: '5Y', title: 'Last 5 years', days: 1826 },
+    { id: 'All', title: 'All history', days: null },
+];
+/** The shorter list of the simple view. */
+const SIMPLE_RANGES: typeof RANGES = [
+    { id: '1D', title: 'Last day', days: 1 },
+    { id: '1W', title: 'Last week', days: 7 },
+    { id: '1M', title: 'Last month', days: 30 },
+    { id: '1Y', title: 'Last year', days: 365 },
     { id: 'All', title: 'All history', days: null },
 ];
 
@@ -408,6 +434,7 @@ function ContextMenu({
     canAlert,
     canSignal,
     marketSignal,
+    simple,
     close,
     actions,
 }: {
@@ -418,6 +445,7 @@ function ContextMenu({
     canAlert: boolean;
     canSignal: boolean;
     marketSignal?: boolean;
+    simple?: boolean;
     close: () => void;
     actions: ContextActions;
 }) {
@@ -452,12 +480,16 @@ function ContextMenu({
             )}
             {canSignal && <MenuItem icon={Icons.signal} label={marketSignal ? 'New signal at the price now' : `New signal at ${fmt(at.price)}`} hint="Alt+S" onClick={run(() => actions.signal(at.price))} />}
             {canAlert && <MenuItem icon={Icons.bell} label={`Add alert at ${fmt(at.price)}`} onClick={run(() => actions.alert(at.price))} />}
-            <MenuItem icon={Icons.horizontalLine} label={`Horizontal line at ${fmt(at.price)}`} onClick={run(() => actions.horizontalLine(at.price, at.time))} />
+            {!simple && <MenuItem icon={Icons.horizontalLine} label={`Horizontal line at ${fmt(at.price)}`} onClick={run(() => actions.horizontalLine(at.price, at.time))} />}
             <MenuItem icon={Icons.copy} label={`Copy price ${fmt(at.price)}`} onClick={run(() => actions.copyPrice(at.price))} />
             <MenuItem label="Reset chart view" hint="Dbl-click axis" onClick={run(actions.resetView)} />
-            <div className="fmc-hsep" />
-            <MenuItem icon={Icons.trash} label="Remove all drawings" onClick={run(actions.removeDrawings)} />
-            <MenuItem icon={Icons.trash} label="Remove all indicators" onClick={run(actions.removeIndicators)} />
+            {!simple && (
+                <>
+                    <div className="fmc-hsep" />
+                    <MenuItem icon={Icons.trash} label="Remove all drawings" onClick={run(actions.removeDrawings)} />
+                    <MenuItem icon={Icons.trash} label="Remove all indicators" onClick={run(actions.removeIndicators)} />
+                </>
+            )}
         </>
     );
 }
@@ -535,8 +567,21 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [range, setRange] = useState<string | null>(null);
     /** A date range waiting for its bars to load: start time, or null for everything. */
     const pendingRange = useRef<{ from: number | null } | undefined>(undefined);
-    /** Filling the window when the browser has no full screen. */
-    const [filled, setFilled] = useState(false);
+    const simple = (props.mode ?? 'advanced') === 'simple';
+    /** Filling the window: asked for by the app (`expanded`), or our own fallback where there is no full screen. */
+    const [ownFilled, setOwnFilled] = useState(false);
+    const appExpands = props.onExpandedChange !== undefined || props.expanded !== undefined;
+    const filled = appExpands ? !!props.expanded : ownFilled;
+    const onExpandedChange = useRef(props.onExpandedChange);
+    onExpandedChange.current = props.onExpandedChange;
+    const setFilled = useCallback(
+        (v: boolean) => {
+            if (!appExpands) return setOwnFilled(v);
+            if (!v && document.fullscreenElement) void document.exitFullscreen();
+            onExpandedChange.current?.(v);
+        },
+        [appExpands],
+    );
     const [nativeFull, setNativeFull] = useState(false);
     useEffect(() => {
         const sync = () => setNativeFull(!!rootRef.current && document.fullscreenElement === rootRef.current);
@@ -553,7 +598,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             document.body.style.overflow = before;
             document.removeEventListener('keydown', onKey);
         };
-    }, [filled]);
+    }, [filled, setFilled]);
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
@@ -1029,10 +1074,23 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const el = rootRef.current;
         if (!el) return;
         if (document.fullscreenElement) return void document.exitFullscreen();
+        if (appExpands) {
+            if (typeof el.requestFullscreen === 'function') void el.requestFullscreen().catch(() => undefined);
+            return;
+        }
         if (filled) return setFilled(false);
         if (typeof el.requestFullscreen === 'function') el.requestFullscreen().catch(() => setFilled(true));
         else setFilled(true);
     };
+    const canNativeFull = typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function';
+    const expandButtons = appExpands ? (
+        <>
+            {filled && canNativeFull && <IconButton icon="maximize" title={nativeFull ? 'Exit full screen' : 'Full screen'} on={nativeFull} onClick={fullscreen} />}
+            <IconButton icon={filled ? 'close' : 'expand'} title={filled ? 'Close the large chart (Esc)' : 'Open the chart large'} onClick={() => setFilled(!filled)} />
+        </>
+    ) : (
+        <IconButton icon="expand" title={filled || nativeFull ? 'Exit full screen' : 'Full screen'} on={filled || nativeFull} onClick={fullscreen} />
+    );
     const lastPrice = () => {
         const last = parts.current?.price.lastPoint();
         return last ? ('close' in last ? last.close : last.value) : 0;
@@ -1101,9 +1159,23 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             const score = (x: Resolution) => Math.abs(Math.log(span / resolutionSeconds(x) / 200));
             next = [...intervals].sort((a, b) => score(a) - score(b))[0] ?? interval;
         }
+        // Everything, in the simple view: the longest bars, so years of history stay readable.
+        else if (simple) next = [...intervals].sort((a, b) => resolutionSeconds(b) - resolutionSeconds(a))[0] ?? interval;
         if (next !== interval) changeInterval(next);
         else void applyRange();
     };
+    // A fresh chart opens on the range the app asked for.
+    const openedRange = useRef(false);
+    useEffect(() => {
+        if (openedRange.current || !chart || !parts.current || !props.defaultRange) return;
+        openedRange.current = true;
+        const r = (simple ? SIMPLE_RANGES : RANGES).find((x) => x.id === props.defaultRange);
+        if (r) showRange(r);
+    }, [chart]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The simple view has no drawing tools: put down the one in hand.
+    useEffect(() => {
+        if (simple && tool) pickTool(null);
+    }, [simple]); // eslint-disable-line react-hooks/exhaustive-deps
     const openMenu = (kind: NonNullable<Menu>['kind'], e: { currentTarget: HTMLElement }, group?: ToolDef['group']) => {
         // Read the button now: React clears currentTarget before a state updater runs.
         const anchor = e.currentTarget;
@@ -1123,7 +1195,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (e.code === 'KeyI') return setDisplay((d) => ({ ...d, invert: !d.invert })), true;
         if (e.code === 'KeyL') return setScaleMode((m) => (m === 'log' ? 'normal' : 'log')), true;
         const type = TOOL_KEYS[e.code];
-        if (!type) return false;
+        if (!type || simple) return false;
         pickTool(type);
         return true;
     };
@@ -1138,6 +1210,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const sets = props.indicatorSetStore ?? defaultSets;
     const quick = intervals.slice(0, 7);
     const typeDef = CHART_TYPES.find((c) => c.type === chartType)!;
+    const lineLike = chartType === 'line' || chartType === 'area' || chartType === 'stepLine' || chartType === 'lineMarkers' || chartType === 'baseline';
     const toolsIn = (g: ToolDef['group']) => TOOLS.filter((x) => x.group === g);
 
     return (
@@ -1146,7 +1219,36 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             className={`fmc${filled ? ' fmc-fill' : ''} ${props.className ?? ''}`}
             style={{ ...(themeVars(t) as CSSProperties), height: props.height ?? '100%', ...props.style }}
         >
-            {toolbar && (
+            {filled && props.expandedHeader && <div className="fmc-xhead">{props.expandedHeader}</div>}
+            {toolbar && simple && (
+                <div className="fmc-top fmc-top-simple" role="toolbar" aria-label="Chart toolbar">
+                    {SIMPLE_RANGES.map((r) => (
+                        <button key={r.id} type="button" className={`fmc-btn${range === r.id ? ' fmc-on' : ''}`} title={r.title} aria-pressed={range === r.id} onClick={() => showRange(r)}>
+                            {r.id}
+                        </button>
+                    ))}
+                    <span className="fmc-grow" />
+                    <span className="fmc-wide">
+                        <IconButton icon="candles" title="Candles" on={!lineLike} onClick={() => setChartType('candles')} />
+                        <IconButton icon="area" title="Line" on={lineLike} onClick={() => setChartType('area')} />
+                        {(canSignal || props.onCreateAlert || props.onShare) && <span className="fmc-sep" />}
+                    </span>
+                    {/* Narrow screens: one button that switches between the two. */}
+                    <span className="fmc-narrow">
+                        <IconButton icon={lineLike ? 'area' : 'candles'} title={lineLike ? 'Line. Switch to candles' : 'Candles. Switch to a line'} onClick={() => setChartType(lineLike ? 'candles' : 'area')} />
+                    </span>
+                    {canSignal && <IconButton icon="signal" title="New signal" on={!!draft} onClick={() => (draft ? setDraft(null) : startSignal())} />}
+                    {props.onCreateAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
+                    {props.onShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
+                    {props.onModeChange && (
+                        <button type="button" className={`fmc-btn fmc-outline${filled ? '' : ' fmc-hide-sm'}`} title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
+                            Advanced
+                        </button>
+                    )}
+                    {expandButtons}
+                </div>
+            )}
+            {toolbar && !simple && (
                 <div className="fmc-top" role="toolbar" aria-label="Chart toolbar">
                     <button type="button" className="fmc-btn" onClick={() => setDialog({ kind: 'symbol' })} title="Change symbol" disabled={!datafeed.findSymbols}>
                         {status?.symbol?.logoUrl && <img src={status.symbol.logoUrl} alt="" width={18} height={18} style={{ borderRadius: 9 }} />}
@@ -1195,11 +1297,16 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
                     <IconButton icon="camera" title="Download picture" onClick={() => void download()} />
                     {props.onShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
-                    <IconButton icon="expand" title={filled || nativeFull ? 'Exit full screen' : 'Full screen'} on={filled || nativeFull} onClick={fullscreen} />
+                    {props.onModeChange && (
+                        <button type="button" className="fmc-btn fmc-outline" title="Back to the simple chart" onClick={() => props.onModeChange?.('simple')}>
+                            Simple
+                        </button>
+                    )}
+                    {expandButtons}
                 </div>
             )}
             <div className="fmc-body">
-                {drawingToolbar && (
+                {drawingToolbar && !simple && (
                     <div className="fmc-left" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
                         <IconButton icon="cursor" title="Cursor" on={!tool} onClick={() => pickTool(null)} />
                         <div className="fmc-hsep" />
@@ -1267,7 +1374,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                         </div>
                     )}
                     {selected && dm && (
-                        <div className="fmc-float" style={{ left: '50%', top: 8, transform: 'translateX(-50%)' }} role="toolbar" aria-label="Drawing">
+                        <div className="fmc-float" style={{ left: '50%', bottom: replay ? 84 : 40, transform: 'translateX(-50%)' }} role="toolbar" aria-label="Drawing">
                             <button type="button" className="fmc-btn" title="Color" onClick={(e) => openMenu('color', e)}>
                                 <span className="fmc-swatch" style={{ background: selected.style.color }} />
                             </button>
@@ -1317,7 +1424,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     onSubmit={() => void submitSignal()}
                 />
             )}
-            {(props.rangeBar ?? true) && (
+            {(props.rangeBar ?? true) && !simple && (
                 <div className="fmc-bottom" role="toolbar" aria-label="Date range and price scale">
                     {RANGES.map((r) => (
                         <button key={r.id} type="button" className={`fmc-btn${range === r.id ? ' fmc-on' : ''}`} title={r.title} onClick={() => showRange(r)}>
@@ -1450,6 +1557,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             canAlert={!!props.onCreateAlert && menu.at.paneIndex === 0}
                             canSignal={canSignal && menu.at.paneIndex === 0}
                             marketSignal={props.signalEntry === 'market'}
+                            simple={simple}
                             close={() => setMenu(null)}
                             actions={{
                                 alert: (price) => props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol),

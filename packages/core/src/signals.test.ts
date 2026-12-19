@@ -1,3 +1,4 @@
+import { sidestep } from './labelLayout';
 import { describe, expect, it } from 'vitest';
 import { draftSignal, flipSignal, riskReward, tidyPrice, withLevel, type TradeSignal } from './signals';
 
@@ -61,5 +62,28 @@ describe('trade signals', () => {
         expect(s).toMatchObject({ side: 'short', entry: 100, target: 90, stop: 105 });
         expect(flipSignal(s)).toMatchObject(long);
         expect(flipSignal({ id: 'c', side: 'long', entry: 10 })).toMatchObject({ side: 'short', target: undefined, stop: undefined });
+    });
+});
+
+describe('labels of levels that are close together', () => {
+    const h = 22;
+    it('keeps its spot when nothing is near', () => {
+        expect(sidestep([{ x: 400, y: 100, w: 150 }], 400, 160, 120, h, 900)).toBe(400);
+    });
+    it('steps left of a label on a line a few pixels away', () => {
+        const x = sidestep([{ x: 400, y: 100, w: 150 }], 400, 104, 120, h, 900);
+        expect(x + 120).toBeLessThanOrEqual(400 - 6);
+    });
+    it('a third label clears both of the others', () => {
+        const placed = [{ x: 400, y: 100, w: 150 }];
+        const a = sidestep(placed, 400, 104, 120, h, 900);
+        placed.push({ x: a, y: 104, w: 120 });
+        const b = sidestep(placed, 400, 96, 110, h, 900);
+        const overlaps = (p: { x: number; w: number }) => b < p.x + p.w && p.x < b + 110;
+        expect(placed.some(overlaps)).toBe(false);
+    });
+    it('goes right when there is no room on the left', () => {
+        const x = sidestep([{ x: 20, y: 100, w: 150 }], 20, 100, 120, h, 900);
+        expect(x).toBeGreaterThanOrEqual(20 + 150 + 6);
     });
 });

@@ -138,6 +138,28 @@ return { symbol: 'AAPL', name: 'Apple', type: 'stock', exchange: 'NASDAQ', timez
 
 The toolbars, menus and dialogs take their colors from the same theme.
 
+### A simple view and a large view
+
+Not every visitor wants sixty drawing tools. `mode="simple"` shows a short toolbar: five date ranges, candles or a line, and the buttons you wired up (signal, alert, share). `mode="advanced"` shows everything. It is the same chart behind both, so switching reloads nothing and what was drawn stays on screen.
+
+```tsx
+const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
+const [large, setLarge] = useState(false);
+
+<FinmatesChart
+    datafeed={datafeed}
+    symbol="BTC"
+    mode={mode}
+    onModeChange={setMode}            // shows the Advanced / Simple button
+    defaultRange="1M"                 // a fresh chart opens on the last month
+    expanded={large}                  // the chart fills the browser window
+    onExpandedChange={setLarge}       // the expand button, Esc and the close button ask here
+    expandedHeader={<b>Bitcoin</b>}   // shown above the toolbar while large
+/>
+```
+
+Filling the window works the same on desktop and phones; real full screen is a second button inside the large view where the browser has it.
+
 ### Plain time charts
 
 For a value over time without toolbars (portfolio value, profit per month, pool history, a price inside an article):

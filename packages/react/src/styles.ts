@@ -38,6 +38,10 @@ export const CSS = `
 .fmc-top{display:flex;align-items:center;gap:2px;height:40px;padding:0 6px;border-bottom:1px solid var(--fmc-border);flex:none;overflow-x:auto;scrollbar-width:none}
 .fmc-top::-webkit-scrollbar{display:none}
 .fmc-top>*{flex-shrink:0}
+.fmc-wide{display:inline-flex;align-items:center;gap:2px}
+.fmc-narrow{display:none}
+.fmc-btn.fmc-outline{border:1px solid var(--fmc-border);margin:0 4px;font-size:12px;height:26px}
+.fmc-xhead{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;border-bottom:1px solid var(--fmc-border);flex:none}
 .fmc-body{display:flex;flex:1;min-height:0}
 .fmc-left{display:flex;flex-direction:column;gap:2px;width:44px;padding:6px 4px;border-right:1px solid var(--fmc-border);flex:none;overflow-y:auto;scrollbar-width:none}
 .fmc-plot{position:relative;flex:1;min-width:0}
@@ -115,7 +119,7 @@ export const CSS = `
 .fmc-kbd{display:inline-block;min-width:20px;padding:1px 5px;border:1px solid var(--fmc-border);border-radius:4px;font-size:11px;text-align:center;color:var(--fmc-muted)}
 .fmc-up{color:var(--fmc-up)}
 .fmc-down{color:var(--fmc-down)}
-@media (max-width:640px){.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}.fmc-signal{position:static;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;flex:none;padding:10px}}
+@media (max-width:640px){.fmc-wide{display:none}.fmc-narrow{display:inline-flex}.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}.fmc-signal{position:static;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;flex:none;padding:10px}}
 `;
 
 let injected = false;

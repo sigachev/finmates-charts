@@ -20,3 +20,4 @@ chart.setTimes([1, 2, 3]);
 chart.configure({ scroll: false, fitAll: true, wheel: false });
 export const c = <TimeChart series={[{ id: 'v', type: 'area', data: [{ time: 1, value: 2 }] }]} marks={[{ time: 1, kind: 'buy', shape: 'up', caption: '+$5' }]} format={(v) => `$${v}`} onHover={(h) => void h?.values.v} />;
 export const d = <FinmatesChart datafeed={feed} symbol="BTC" signalEntry="market" signalExtras={<span />} />;
+export const d2 = <FinmatesChart datafeed={feed} symbol="BTC" mode="simple" onModeChange={(m) => void m} defaultRange="1M" expanded={false} onExpandedChange={(x) => void x} expandedHeader={<span />} />;

@@ -2,6 +2,7 @@ import type { Chart, ChartPointer } from './chart';
 import type { Pane, PaneLayer, PaneView } from './pane';
 import { setLineStyle, withAlpha } from './renderers';
 import type { Time } from './types';
+import { sidestep, type Box } from './labelLayout';
 
 /**
  * A trade idea drawn on the chart: an entry price with an optional target and stop.
@@ -193,6 +194,7 @@ export class SignalLevels {
             const x = entry ? ((p - entry) / Math.abs(entry)) * 100 : 0;
             return `${x >= 0 ? '+' : ''}${x.toFixed(2)}%`;
         };
+        const placed: Box[] = [];
         for (const raw of this.signals) {
             const s = this.current(raw);
             const x0 = this.startX(s);
@@ -225,6 +227,9 @@ export class SignalLevels {
                 const total = widths.reduce((a, b) => a + b, 0) + (canCancel ? h : 0);
                 // Labels sit left of where alert and order labels go, so the two don't cover each other.
                 let x = Math.max(x0 + 4, Math.min(width - total - 8, Math.max(x0 + 4, width * 0.45)));
+                // Levels a few pixels apart: each label stays on its own line and steps aside, left first.
+                x = sidestep(placed, x, y, total, h, width);
+                placed.push({ x, y, w: total });
                 const startX = x;
                 l.parts.forEach((text, k) => {
                     const w = widths[k];
