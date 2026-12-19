@@ -32,7 +32,7 @@ function minuteBars(symbol: string): Bar[] {
     let drift = 0;
     for (let i = HISTORY_MINUTES; i > 0; i--) {
         const time = NOW - i * MINUTE;
-        drift = drift * 0.995 + (rand() - 0.5) * cfg.vol * 0.05;
+        drift = drift * 0.97 + (rand() - 0.5) * cfg.vol * 0.004;
         const open = price;
         let hi = open;
         let lo = open;

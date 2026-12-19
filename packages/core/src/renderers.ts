@@ -46,6 +46,8 @@ export function renderSeries(series: Series, rc: RenderContext): void {
             return drawBaseline(series, rc);
         case 'histogram':
             return drawHistogram(series, rc);
+        case 'dots':
+            return drawDots(series, rc);
     }
 }
 
@@ -255,6 +257,17 @@ function drawHistogram(series: Series, rc: RenderContext): void {
         const y = ps.priceToY(p.value);
         ctx.fillStyle = p.color ?? o.color;
         ctx.fillRect(x, Math.min(y, zeroY), w, Math.max(1 / dpr, Math.abs(zeroY - y)));
+    }
+}
+
+function drawDots(series: Series, rc: RenderContext): void {
+    const { ctx } = rc;
+    const r = Math.max(1, Math.min(3, rc.ts.barSpacing / 4)) * (series.options.lineWidth / 2 || 1);
+    for (const pt of linePoints(series, rc)) {
+        ctx.fillStyle = (pt.p as ValuePoint).color ?? series.options.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
     }
 }
 

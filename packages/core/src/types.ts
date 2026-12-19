@@ -26,7 +26,8 @@ export type SeriesType =
     | 'stepLine'
     | 'area'
     | 'baseline'
-    | 'histogram';
+    | 'histogram'
+    | 'dots';
 
 export const OHLC_TYPES: readonly SeriesType[] = ['candles', 'hollowCandles', 'heikinAshi', 'bars'];
 

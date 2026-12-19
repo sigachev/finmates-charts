@@ -13,6 +13,13 @@ export interface SymbolInfo {
     resolutions: Resolution[];
     logoUrl?: string;
     exchange?: string;
+    /** Exchange time zone (IANA), e.g. 'America/New_York' for US stocks, 'UTC' for crypto. */
+    timezone?: string;
+    /** Trading hours in the exchange time zone, e.g. '0930-1600' (stocks) or '24x7' (crypto). Display only. */
+    session?: string;
+    type?: 'crypto' | 'stock' | 'etf' | 'forex' | 'index' | 'futures' | 'commodity' | 'other';
+    /** Currency prices are in, e.g. 'USD'. */
+    currency?: string;
 }
 
 export interface Mark {

@@ -1,6 +1,7 @@
 import type { Time } from './types';
 
-export type TimeZoneMode = 'local' | 'UTC';
+/** 'local' (the viewer's clock), 'UTC', or an IANA zone such as 'America/New_York' (exchange time for stocks). */
+export type TimeZoneMode = 'local' | 'UTC' | (string & {});
 
 export interface TimeMark {
     index: number;
@@ -10,7 +11,7 @@ export interface TimeMark {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-interface Parts {
+export interface Parts {
     y: number;
     mo: number;
     d: number;
@@ -18,11 +19,21 @@ interface Parts {
     mi: number;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Calendar parts of a time in a time zone. */
 export function parts(time: Time, tz: TimeZoneMode): Parts {
     const dt = new Date(time * 1000);
-    return tz === 'UTC'
-        ? { y: dt.getUTCFullYear(), mo: dt.getUTCMonth(), d: dt.getUTCDate(), h: dt.getUTCHours(), mi: dt.getUTCMinutes() }
-        : { y: dt.getFullYear(), mo: dt.getMonth(), d: dt.getDate(), h: dt.getHours(), mi: dt.getMinutes() };
+    if (tz === 'UTC') return { y: dt.getUTCFullYear(), mo: dt.getUTCMonth(), d: dt.getUTCDate(), h: dt.getUTCHours(), mi: dt.getUTCMinutes() };
+    if (tz === 'local' || !tz) return { y: dt.getFullYear(), mo: dt.getMonth(), d: dt.getDate(), h: dt.getHours(), mi: dt.getMinutes() };
+    let f = formatters.get(tz);
+    if (!f) {
+        f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+        formatters.set(tz, f);
+    }
+    const o: Record<string, number> = {};
+    for (const p of f.formatToParts(dt)) if (p.type !== 'literal') o[p.type] = Number(p.value);
+    return { y: o.year, mo: o.month - 1, d: o.day, h: o.hour % 24, mi: o.minute };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
