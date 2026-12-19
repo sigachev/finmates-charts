@@ -48,6 +48,25 @@ export function renderSeries(series: Series, rc: RenderContext): void {
             return drawHistogram(series, rc);
         case 'dots':
             return drawDots(series, rc);
+        case 'volumeCandles':
+            return drawVolumeCandles(series, rc);
+        case 'lineMarkers':
+            drawLine(series, rc, false);
+            return drawDots(series, rc, Math.max(2, series.options.lineWidth + 1));
+        case 'hlcArea':
+            return drawHlcArea(series, rc);
+        case 'highLow':
+            return drawHighLow(series, rc);
+        case 'columns':
+            return drawColumns(series, rc);
+        case 'renko':
+        case 'lineBreak':
+        case 'range':
+            return drawCandles(series, rc, false);
+        case 'kagi':
+            return drawKagi(series, rc);
+        case 'pointFigure':
+            return drawPointFigure(series, rc);
     }
 }
 
@@ -212,7 +231,8 @@ function drawBaseline(series: Series, rc: RenderContext): void {
     const ps = scaleFor(series, rc);
     const pts = linePoints(series, rc);
     if (pts.length < 2) return;
-    const baseY = Math.max(rc.top, Math.min(rc.bottom, ps.priceToY(o.baseValue)));
+    const base = isFinite(o.baseValue) ? o.baseValue : ps.base;
+    const baseY = Math.max(rc.top, Math.min(rc.bottom, ps.priceToY(base)));
     const halves: [string, number, number][] = [
         [o.upColor, rc.top, baseY],
         [o.downColor, baseY, rc.bottom],
@@ -260,14 +280,187 @@ function drawHistogram(series: Series, rc: RenderContext): void {
     }
 }
 
-function drawDots(series: Series, rc: RenderContext): void {
+function drawDots(series: Series, rc: RenderContext, radius?: number): void {
     const { ctx } = rc;
-    const r = Math.max(1, Math.min(3, rc.ts.barSpacing / 4)) * (series.options.lineWidth / 2 || 1);
+    const r = radius ?? Math.max(1, Math.min(3, rc.ts.barSpacing / 4)) * (series.options.lineWidth / 2 || 1);
     for (const pt of linePoints(series, rc)) {
         ctx.fillStyle = (pt.p as ValuePoint).color ?? series.options.color;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.fill();
+    }
+}
+
+/** Candles whose width follows volume: wide bars traded more. */
+function drawVolumeCandles(series: Series, rc: RenderContext): void {
+    const { ctx, ts, dpr, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const o = series.options;
+    let maxVol = 0;
+    for (let i = from; i <= to; i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (b?.volume && b.volume > maxVol) maxVol = b.volume;
+    }
+    const full = ts.barSpacing * 0.9;
+    for (let i = from; i <= to; i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (!b) continue;
+        const x = ts.indexToX(i);
+        const w = Math.max(1, maxVol ? full * Math.max(0.15, (b.volume ?? 0) / maxVol) : full * 0.7);
+        const color = b.close >= b.open ? o.upColor : o.downColor;
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.lineWidth = 1;
+        const cx = crisp(x, dpr);
+        ctx.beginPath();
+        ctx.moveTo(cx, ps.priceToY(b.high));
+        ctx.lineTo(cx, ps.priceToY(b.low));
+        ctx.stroke();
+        const yO = ps.priceToY(b.open);
+        const yC = ps.priceToY(b.close);
+        ctx.fillRect(x - w / 2, Math.min(yO, yC), w, Math.max(1 / dpr, Math.abs(yC - yO)));
+    }
+}
+
+/** High and low lines with the close between them; filled up to the high and down to the low. */
+function drawHlcArea(series: Series, rc: RenderContext): void {
+    const { ctx, ts, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const o = series.options;
+    const pts: { x: number; h: number; l: number; c: number }[] = [];
+    for (let i = Math.max(0, from - 1); i <= Math.min(series.alignedLength - 1, to + 1); i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (b) pts.push({ x: ts.indexToX(i), h: ps.priceToY(b.high), l: ps.priceToY(b.low), c: ps.priceToY(b.close) });
+    }
+    if (pts.length < 2) return;
+    const band = (a: 'h' | 'l', color: string) => {
+        ctx.beginPath();
+        pts.forEach((p, k) => (k ? ctx.lineTo(p.x, p[a]) : ctx.moveTo(p.x, p[a])));
+        for (let k = pts.length - 1; k >= 0; k--) ctx.lineTo(pts[k].x, pts[k].c);
+        ctx.closePath();
+        ctx.fillStyle = withAlpha(color, 0.18);
+        ctx.fill();
+    };
+    band('h', o.upColor);
+    band('l', o.downColor);
+    const line = (a: 'h' | 'l' | 'c', color: string, width: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        pts.forEach((p, k) => (k ? ctx.lineTo(p.x, p[a]) : ctx.moveTo(p.x, p[a])));
+        ctx.stroke();
+    };
+    line('h', withAlpha(o.upColor, 0.8), 1);
+    line('l', withAlpha(o.downColor, 0.8), 1);
+    line('c', o.color, o.lineWidth);
+}
+
+/** A bar from low to high per period, no open or close. */
+function drawHighLow(series: Series, rc: RenderContext): void {
+    const { ctx, ts, dpr, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const w = Math.max(1, Math.floor(ts.barSpacing * 0.6 * dpr) / dpr);
+    ctx.fillStyle = series.options.color;
+    for (let i = from; i <= to; i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (!b) continue;
+        const yH = ps.priceToY(b.high);
+        ctx.fillRect(Math.round((ts.indexToX(i) - w / 2) * dpr) / dpr, yH, w, Math.max(1 / dpr, ps.priceToY(b.low) - yH));
+    }
+}
+
+/** Price columns from the bottom of the pane, coloured by the change from the previous close. */
+function drawColumns(series: Series, rc: RenderContext): void {
+    const { ctx, ts, dpr, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const o = series.options;
+    const w = Math.max(1 / dpr, Math.floor(ts.barSpacing * 0.8 * dpr) / dpr);
+    let prev = (series.at(from - 1) as Bar | undefined)?.close;
+    for (let i = from; i <= to; i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (!b) continue;
+        const y = ps.priceToY(b.close);
+        ctx.fillStyle = withAlpha(b.close >= (prev ?? b.open) ? o.upColor : o.downColor, 0.75);
+        prev = b.close;
+        ctx.fillRect(Math.round((ts.indexToX(i) - w / 2) * dpr) / dpr, y, w, Math.max(0, rc.bottom - y));
+    }
+}
+
+/**
+ * Kagi: vertical swings joined by short horizontal steps. The line is thick (yang) after price
+ * beats the previous shoulder and thin (yin) after it falls below the previous waist.
+ */
+function drawKagi(series: Series, rc: RenderContext): void {
+    const { ctx, ts, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const o = series.options;
+    let yang = true;
+    let shoulder = -Infinity;
+    let waist = Infinity;
+    ctx.lineCap = 'square';
+    for (let i = 0; i <= Math.min(to + 1, series.alignedLength - 1); i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (!b) continue;
+        const up = b.close > b.open;
+        // Thickness changes at the price where the old shoulder or waist is crossed.
+        const flipAt = up && !yang && b.close > shoulder ? shoulder : !up && yang && b.close < waist ? waist : null;
+        if (i >= from - 1) {
+            const x = ts.indexToX(i);
+            const draw = (a: number, c: number, thick: boolean) => {
+                ctx.strokeStyle = thick ? o.upColor : o.downColor;
+                ctx.lineWidth = thick ? Math.max(2, o.lineWidth + 1) : 1;
+                ctx.beginPath();
+                ctx.moveTo(x, ps.priceToY(a));
+                ctx.lineTo(x, ps.priceToY(c));
+                ctx.stroke();
+            };
+            if (flipAt !== null) {
+                draw(b.open, flipAt, yang);
+                draw(flipAt, b.close, !yang);
+            } else draw(b.open, b.close, yang);
+            const next = series.at(i + 1);
+            if (next) {
+                ctx.lineWidth = flipAt !== null ? (yang ? 1 : Math.max(2, o.lineWidth + 1)) : yang ? Math.max(2, o.lineWidth + 1) : 1;
+                ctx.strokeStyle = (flipAt !== null ? !yang : yang) ? o.upColor : o.downColor;
+                ctx.beginPath();
+                ctx.moveTo(x, ps.priceToY(b.close));
+                ctx.lineTo(ts.indexToX(i + 1), ps.priceToY(b.close));
+                ctx.stroke();
+            }
+        }
+        if (flipAt !== null) yang = !yang;
+        if (up) shoulder = b.close;
+        else waist = b.close;
+    }
+}
+
+/** Point & figure: a column of X (rising) or O (falling), one mark per box. */
+function drawPointFigure(series: Series, rc: RenderContext): void {
+    const { ctx, ts, from, to } = rc;
+    const ps = scaleFor(series, rc);
+    const o = series.options;
+    const box = series.brickBox;
+    if (!box) return;
+    const size = Math.min(ts.barSpacing * 0.8, Math.abs(ps.priceToY(0) - ps.priceToY(box)) * 0.9 || ts.barSpacing * 0.8);
+    const r = Math.max(1.5, size / 2 - 1);
+    ctx.lineWidth = Math.max(1, Math.min(2, size / 8));
+    for (let i = from; i <= to; i++) {
+        const b = series.at(i) as Bar | undefined;
+        if (!b) continue;
+        const x = ts.indexToX(i);
+        const up = b.close > b.open;
+        ctx.strokeStyle = up ? o.upColor : o.downColor;
+        const n = Math.round((b.high - b.low) / box);
+        for (let k = 0; k <= n; k++) {
+            const y = ps.priceToY(b.low + k * box + box / 2);
+            ctx.beginPath();
+            if (up) {
+                ctx.moveTo(x - r, y - r);
+                ctx.lineTo(x + r, y + r);
+                ctx.moveTo(x + r, y - r);
+                ctx.lineTo(x - r, y + r);
+            } else ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.stroke();
+        }
     }
 }
 

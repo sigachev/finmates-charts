@@ -245,7 +245,7 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
     }
 
     private compute(inst: IndicatorInstance): void {
-        const bars = this.source.getData().filter(isBar) as Bar[];
+        const bars = (this.source.priceAction ? this.source.getDisplayData() : this.source.getData()).filter(isBar) as Bar[];
         let result: IndicatorResult;
         try {
             result = inst.def.compute(bars, inst.inputs, { interval: this.chart.timeScale.intervalSeconds, timeZone: this.chart.options.timeZone });

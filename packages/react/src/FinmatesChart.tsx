@@ -7,6 +7,7 @@ import {
     resolutionLabel,
     withAlpha,
     type Chart,
+    type BrickOptions,
     type ChartTheme,
     type Datafeed,
     type DataStatus,
@@ -24,17 +25,26 @@ import { Legend } from './Legend';
 import { injectCss, themeVars } from './styles';
 import { ColorPicker, IconButton, MenuItem, Popover } from './ui';
 
-export const CHART_TYPES: { type: SeriesType; label: string }[] = [
-    { type: 'candles', label: 'Candles' },
-    { type: 'hollowCandles', label: 'Hollow candles' },
-    { type: 'heikinAshi', label: 'Heikin Ashi' },
-    { type: 'bars', label: 'Bars' },
-    { type: 'line', label: 'Line' },
-    { type: 'stepLine', label: 'Step line' },
-    { type: 'area', label: 'Area' },
-    { type: 'baseline', label: 'Baseline' },
-    { type: 'histogram', label: 'Columns' },
-    { type: 'dots', label: 'Dots' },
+export const CHART_TYPES: { type: SeriesType; label: string; group: 'Time' | 'Price action' }[] = [
+    { type: 'bars', label: 'Bars', group: 'Time' },
+    { type: 'candles', label: 'Candles', group: 'Time' },
+    { type: 'hollowCandles', label: 'Hollow candles', group: 'Time' },
+    { type: 'volumeCandles', label: 'Volume candles', group: 'Time' },
+    { type: 'heikinAshi', label: 'Heikin Ashi', group: 'Time' },
+    { type: 'line', label: 'Line', group: 'Time' },
+    { type: 'lineMarkers', label: 'Line with markers', group: 'Time' },
+    { type: 'stepLine', label: 'Step line', group: 'Time' },
+    { type: 'area', label: 'Area', group: 'Time' },
+    { type: 'hlcArea', label: 'HLC area', group: 'Time' },
+    { type: 'baseline', label: 'Baseline', group: 'Time' },
+    { type: 'columns', label: 'Columns', group: 'Time' },
+    { type: 'highLow', label: 'High-low', group: 'Time' },
+    { type: 'dots', label: 'Dots', group: 'Time' },
+    { type: 'renko', label: 'Renko', group: 'Price action' },
+    { type: 'lineBreak', label: 'Line break', group: 'Price action' },
+    { type: 'kagi', label: 'Kagi', group: 'Price action' },
+    { type: 'pointFigure', label: 'Point & figure', group: 'Price action' },
+    { type: 'range', label: 'Range', group: 'Price action' },
 ];
 
 /** Everything needed to restore a chart: save it with your user, load it back with `initialState`. */
@@ -43,6 +53,8 @@ export interface ChartState {
     symbol: string;
     interval: Resolution;
     chartType: SeriesType;
+    /** Box size, reversal and lines for Renko, Kagi, point & figure, line break and range. */
+    brick?: Partial<BrickOptions>;
     scaleMode: PriceScaleMode;
     timeZone: TimeZoneMode;
     indicators: IndicatorState[];
@@ -125,6 +137,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
     const [chartType, setChartType] = useState<SeriesType>(init?.chartType ?? props.chartType ?? 'candles');
     const [scaleMode, setScaleMode] = useState<PriceScaleMode>(init?.scaleMode ?? 'normal');
+    const [brick, setBrick] = useState<Partial<BrickOptions>>(init?.brick ?? {});
     const [tzChoice, setTzChoice] = useState<TimeZoneMode | 'exchange'>(init?.timeZone ?? props.timeZone ?? 'local');
     const [status, setStatus] = useState<DataStatus | null>(null);
     const [menu, setMenu] = useState<Menu>(null);
@@ -195,7 +208,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const { price, volume: vol } = parts.current;
         const paint = () =>
             vol.setData(
-                price.getData().map((b) =>
+                (price.priceAction ? price.getDisplayData() : price.getData()).map((b) =>
                     'close' in b ? { time: b.time, value: b.volume ?? 0, color: withAlpha(b.close >= b.open ? t.up : t.down, 0.4) } : { time: b.time, value: 0 },
                 ),
             );
@@ -210,8 +223,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     }, [chart, volume]);
 
     useEffect(() => {
+        parts.current?.price.applyOptions({ brick: { boxSize: 'auto', reversal: 3, lineBreak: 3, ...brick } });
         parts.current?.price.setType(chartType);
-    }, [chart, chartType]);
+    }, [chart, chartType, brick]);
 
     useEffect(() => {
         if (chart) chart.setPriceScaleMode(scaleMode);
@@ -235,8 +249,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const getState = useCallback((): ChartState | null => {
         const p = parts.current;
         if (!p) return null;
-        return { version: 1, symbol, interval, chartType, scaleMode, timeZone: tzChoice, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
-    }, [symbol, interval, chartType, scaleMode, tzChoice]);
+        return { version: 1, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
+    }, [symbol, interval, chartType, brick, scaleMode, tzChoice]);
 
     useEffect(() => {
         if (!onStateChange || !chart || !parts.current) return;
@@ -442,17 +456,22 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             {menu && rootRef.current && (
                 <Popover anchor={menu.anchor} root={rootRef.current} side={menu.kind === 'tools' ? 'right' : 'bottom'} onClose={() => setMenu(null)}>
                     {menu.kind === 'type' &&
-                        CHART_TYPES.map((c) => (
-                            <MenuItem
-                                key={c.type}
-                                icon={Icons[c.type]}
-                                label={c.label}
-                                on={c.type === chartType}
-                                onClick={() => {
-                                    setChartType(c.type);
-                                    setMenu(null);
-                                }}
-                            />
+                        (['Time', 'Price action'] as const).map((g) => (
+                            <div key={g}>
+                                <div className="fmc-group">{g === 'Time' ? 'Chart type' : 'Price action (not time based)'}</div>
+                                {CHART_TYPES.filter((c) => c.group === g).map((c) => (
+                                    <MenuItem
+                                        key={c.type}
+                                        icon={Icons[c.type]}
+                                        label={c.label}
+                                        on={c.type === chartType}
+                                        onClick={() => {
+                                            setChartType(c.type);
+                                            setMenu(null);
+                                        }}
+                                    />
+                                ))}
+                            </div>
                         ))}
                     {menu.kind === 'interval' && intervals.map((r) => <MenuItem key={r} label={resolutionLabel(r)} on={r === interval} onClick={() => changeInterval(r)} />)}
                     {menu.kind === 'tools' &&
@@ -480,6 +499,35 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     )}
                     {menu.kind === 'settings' && (
                         <>
+                            {parts.current?.price.priceAction && (
+                                <>
+                                    <div className="fmc-group">{CHART_TYPES.find((c) => c.type === chartType)?.label}</div>
+                                    <label className="fmc-field">
+                                        <span>{chartType === 'kagi' ? 'Reversal' : chartType === 'range' ? 'Range' : 'Box size'}</span>
+                                        <input
+                                            className="fmc-input"
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            placeholder={`Auto (${parts.current.price.brickBox})`}
+                                            value={typeof brick.boxSize === 'number' ? brick.boxSize : ''}
+                                            onChange={(e) => setBrick({ ...brick, boxSize: e.target.value ? Number(e.target.value) : 'auto' })}
+                                        />
+                                    </label>
+                                    {chartType === 'pointFigure' && (
+                                        <label className="fmc-field">
+                                            <span>Reversal (boxes)</span>
+                                            <input className="fmc-input" type="number" min={1} value={brick.reversal ?? 3} onChange={(e) => setBrick({ ...brick, reversal: Math.max(1, Number(e.target.value) || 3) })} />
+                                        </label>
+                                    )}
+                                    {chartType === 'lineBreak' && (
+                                        <label className="fmc-field">
+                                            <span>Lines</span>
+                                            <input className="fmc-input" type="number" min={1} value={brick.lineBreak ?? 3} onChange={(e) => setBrick({ ...brick, lineBreak: Math.max(1, Number(e.target.value) || 3) })} />
+                                        </label>
+                                    )}
+                                </>
+                            )}
                             <div className="fmc-group">Price scale</div>
                             {(['normal', 'log', 'percent'] as PriceScaleMode[]).map((m) => (
                                 <MenuItem key={m} label={m === 'normal' ? 'Regular' : m === 'log' ? 'Logarithmic' : 'Percent'} on={scaleMode === m} onClick={() => setScaleMode(m)} />

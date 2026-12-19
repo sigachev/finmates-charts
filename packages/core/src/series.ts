@@ -1,5 +1,6 @@
 import { PriceScale } from './priceScale';
-import { OHLC_TYPES, type Bar, type LineStyle, type SeriesType, type Time, type ValuePoint } from './types';
+import { DEFAULT_BRICK_OPTIONS, autoBoxSize, kagi, lineBreak, pointFigure, rangeBars, renko, type BrickOptions } from './transforms';
+import { OHLC_TYPES, PRICE_ACTION_TYPES, type Bar, type LineStyle, type SeriesType, type Time, type ValuePoint } from './types';
 
 export interface SeriesOptions {
     title: string;
@@ -15,7 +16,7 @@ export interface SeriesOptions {
     /** Area fill colours (top of the fill, fading to bottom). */
     topColor?: string;
     bottomColor?: string;
-    /** Baseline series: values above use upColor, below downColor. */
+    /** Baseline series: values above use upColor, below downColor. NaN = the first visible bar's value. */
     baseValue: number;
     visible: boolean;
     lastValueVisible: boolean;
@@ -29,6 +30,8 @@ export interface SeriesOptions {
     format?: 'price' | 'volume' | 'percent';
     /** Shown in the legend. */
     legend: boolean;
+    /** Box size, reversal and lines for Renko, Kagi, point & figure, line break and range bars. */
+    brick: BrickOptions;
 }
 
 export type SeriesPoint = Bar | ValuePoint;
@@ -45,6 +48,8 @@ export class Series {
     /** Set by the chart: called after data or options change. */
     onChange?: (series: Series, kind: 'data' | 'update' | 'options') => void;
 
+    /** Box size in use for Renko, Kagi, point & figure and range bars (the 'auto' value resolved). */
+    brickBox = 0;
     private raw: SeriesPoint[] = [];
     private data: SeriesPoint[] = [];
     private byIndex: (SeriesPoint | undefined)[] = [];
@@ -59,7 +64,7 @@ export class Series {
             downColor: defaults.down,
             lineWidth: 2,
             lineStyle: 'solid',
-            baseValue: 0,
+            baseValue: NaN,
             visible: true,
             lastValueVisible: true,
             priceLineVisible: false,
@@ -68,6 +73,7 @@ export class Series {
             overlayMarginBottom: 0,
             legend: true,
             ...options,
+            brick: { ...DEFAULT_BRICK_OPTIONS, ...options.brick },
         };
         this.syncOverlay();
     }
@@ -77,9 +83,18 @@ export class Series {
     }
 
     applyOptions(options: Partial<SeriesOptions>): void {
-        Object.assign(this.options, options);
+        const rebrick = options.brick && this.priceAction;
+        Object.assign(this.options, options, options.brick ? { brick: { ...this.options.brick, ...options.brick } } : {});
         this.syncOverlay();
-        this.onChange?.(this, 'options');
+        if (rebrick) {
+            this.transform();
+            this.onChange?.(this, 'data');
+        } else this.onChange?.(this, 'options');
+    }
+
+    /** True for Renko, Kagi and the other types whose bars don't follow time. */
+    get priceAction(): boolean {
+        return PRICE_ACTION_TYPES.includes(this.type);
     }
 
     setType(type: SeriesType): void {
@@ -160,7 +175,7 @@ export class Series {
             }
         }
         if (this.type === 'histogram' && min > 0) min = 0;
-        if (this.type === 'baseline') {
+        if (this.type === 'baseline' && isFinite(this.options.baseValue)) {
             min = Math.min(min, this.options.baseValue);
             max = Math.max(max, this.options.baseValue);
         }
@@ -173,7 +188,18 @@ export class Series {
     }
 
     private transform(): void {
-        if (this.type === 'heikinAshi') this.data = heikinAshi(this.raw.filter(isBarPoint));
+        const bars = () => this.raw.filter(isBarPoint);
+        if (this.priceAction) {
+            const b = this.options.brick.boxSize;
+            this.brickBox = typeof b === 'number' && b > 0 ? b : autoBoxSize(bars());
+        }
+        const o = { ...this.options.brick, boxSize: this.brickBox };
+        if (this.type === 'heikinAshi') this.data = heikinAshi(bars());
+        else if (this.type === 'renko') this.data = renko(bars(), o);
+        else if (this.type === 'lineBreak') this.data = lineBreak(bars(), o);
+        else if (this.type === 'kagi') this.data = kagi(bars(), o);
+        else if (this.type === 'pointFigure') this.data = pointFigure(bars(), o);
+        else if (this.type === 'range') this.data = rangeBars(bars(), o);
         else if (this.isOhlc || !this.raw.length || !('close' in this.raw[0])) this.data = this.raw;
         else this.data = this.raw.map((p) => ('close' in p ? { time: p.time, value: p.close } : p));
     }

@@ -27,9 +27,26 @@ export type SeriesType =
     | 'area'
     | 'baseline'
     | 'histogram'
-    | 'dots';
+    | 'dots'
+    | 'volumeCandles'
+    | 'lineMarkers'
+    | 'hlcArea'
+    | 'highLow'
+    | 'columns'
+    | 'renko'
+    | 'lineBreak'
+    | 'kagi'
+    | 'pointFigure'
+    | 'range';
 
-export const OHLC_TYPES: readonly SeriesType[] = ['candles', 'hollowCandles', 'heikinAshi', 'bars'];
+/** Types drawn from open/high/low/close (the rest draw one value per bar). */
+export const OHLC_TYPES: readonly SeriesType[] = [
+    'candles', 'hollowCandles', 'heikinAshi', 'bars', 'volumeCandles', 'hlcArea', 'highLow', 'columns',
+    'renko', 'lineBreak', 'kagi', 'pointFigure', 'range',
+];
+
+/** Types that build their own bars from price moves, so the time axis follows those bars. */
+export const PRICE_ACTION_TYPES: readonly SeriesType[] = ['renko', 'lineBreak', 'kagi', 'pointFigure', 'range'];
 
 export type PriceScaleMode = 'normal' | 'log' | 'percent';
 

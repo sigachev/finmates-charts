@@ -407,7 +407,7 @@ export class Chart extends Emitter<ChartEvents> {
     }
 
     private rebuildTimeline(): void {
-        const data = this.mainSeries?.getData() ?? [];
+        const data = this.mainSeries?.getDisplayData() ?? [];
         const times = data.map((p) => p.time);
         const oldCount = this.timeScale.count;
         const oldFirst = this.timeScale.getTimes()[0];
@@ -592,7 +592,7 @@ export class Chart extends Emitter<ChartEvents> {
     seriesColor(s: Series, p?: SeriesPoint): string {
         if (p && 'close' in p && s.isOhlc) return p.close >= p.open ? s.options.upColor : s.options.downColor;
         if (p && 'color' in p && p.color) return p.color;
-        if (s.type === 'baseline' && p) return Series.valueOf(p) >= s.options.baseValue ? s.options.upColor : s.options.downColor;
+        if (s.type === 'baseline' && p) return Series.valueOf(p) >= (isFinite(s.options.baseValue) ? s.options.baseValue : this.paneOf(s)?.priceScale.base ?? 0) ? s.options.upColor : s.options.downColor;
         return s.options.color;
     }
 
