@@ -65,6 +65,13 @@ export const Icons: Record<string, ReactElement> = {
     pointFigure: P('M4 6l4 4M8 6l-4 4M4 12l4 4M8 12l-4 4M15 9a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0'),
     range: P('M7 4v4M7 15v5M5 8h4v7H5zM17 6v3M17 15v4M15 9h4v6h-4z'),
     dots: P('M5 16h.01M9 12h.01M13 14h.01M17 8h.01M21 6h.01'),
+    bell: P('M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0'),
+    replay: P('M4 12a8 8 0 1 0 3-6.2M4 4v4h4M10 9l5 3-5 3z'),
+    calendar: P('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'),
+    layouts: P('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),
+    play: P('M7 5l12 7-12 7z'),
+    pause: P('M7 5h4v14H7zM13 5h4v14h-4z'),
+    stepForward: P('M6 5l9 7-9 7zM17 5v14'),
     sun: P('M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'),
     moon: P('M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'),
 };

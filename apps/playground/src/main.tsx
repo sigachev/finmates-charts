@@ -1,6 +1,7 @@
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
+import type { PriceLine } from '@finmates/charts-core';
 import { FinmatesChart, FinmatesMultiChart, Sparkline, type ChartState } from '@finmates/charts-react';
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
@@ -19,6 +20,11 @@ function App() {
     const params = new URLSearchParams(location.search);
     const [theme, setTheme] = useState<'dark' | 'light'>(params.get('theme') === 'light' ? 'light' : 'dark');
     const [symbol, setSymbol] = useState(params.get('symbol') ?? 'BTC');
+    const [lines, setLines] = useState<PriceLine[]>([
+        { id: 'a1', kind: 'alert', price: 40500, title: 'Alert', draggable: true, cancellable: true },
+        { id: 'o1', kind: 'order', price: 38200, title: 'Limit buy', quantity: '0.25', draggable: true, cancellable: true },
+        { id: 'p1', kind: 'position', price: 37900, title: 'Long', quantity: '0.40', text: '+$412.30', pnl: 412.3 },
+    ]);
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
@@ -60,6 +66,10 @@ function App() {
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                     onReady={(api) => void Object.assign(window, { fm: api })}
+                    priceLines={symbol === 'BTC' ? lines : []}
+                    onPriceLineMove={(l, price) => setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, price: Math.round(price * 100) / 100 } : x)))}
+                    onPriceLineCancel={(l) => setLines((ls) => ls.filter((x) => x.id !== l.id))}
+                    onCreateAlert={(price) => setLines((ls) => [...ls, { id: `a${Date.now()}`, kind: 'alert', price, title: 'Alert', draggable: true, cancellable: true }])}
                     style={{ borderRadius: 8, border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)'}` }}
                 />
             </div>

@@ -12,3 +12,4 @@ export * from './datafeed';
 export * from './history';
 export * from './sparkline';
 export * from './transforms';
+export * from './priceLines';

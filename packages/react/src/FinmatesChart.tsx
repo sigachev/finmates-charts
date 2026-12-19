@@ -9,6 +9,8 @@ import {
     type Chart,
     type BrickOptions,
     type ChartTheme,
+    PriceLines,
+    type PriceLine,
     type Datafeed,
     type DataStatus,
     type PriceScaleMode,
@@ -85,6 +87,15 @@ export interface FinmatesChartProps {
     onIntervalChange?: (interval: Resolution) => void;
     /** Shows a theme switch on the toolbar and reports clicks. */
     onThemeToggle?: () => void;
+    /** Alerts, orders and positions to draw as labelled lines. Send updated lines back after a move or cancel. */
+    priceLines?: PriceLine[];
+    /** A line was dragged to a new price (alerts and orders). */
+    onPriceLineMove?: (line: PriceLine, price: number) => void;
+    /** The × on a line was clicked. */
+    onPriceLineCancel?: (line: PriceLine) => void;
+    onPriceLineClick?: (line: PriceLine) => void;
+    /** Shows "Add alert" on the toolbar and in the right-click menu; save the alert and add it to priceLines. */
+    onCreateAlert?: (price: number, symbol: string) => void;
     /** The chart exists: attach your own primitives here (range bands, marks...). Return a cleanup. */
     onReady?: (api: { chart: Chart; price: Series; indicators: IndicatorManager; drawings: DrawingManager }) => void | (() => void);
     toolbar?: boolean;
@@ -113,7 +124,7 @@ const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
 ];
 const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
 
-type Menu = { kind: 'type' | 'interval' | 'settings' | 'tools' | 'color'; anchor: HTMLElement; group?: ToolDef['group'] } | null;
+type Menu = { kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'alert'; anchor: HTMLElement; group?: ToolDef['group'] } | null;
 type Dialog = { kind: 'indicators' } | { kind: 'indicatorSettings'; uid: string } | { kind: 'symbol' } | { kind: 'compare' } | null;
 
 const COMPARE_COLORS = ['#ff9800', '#9c27b0', '#00bcd4', '#e91e63', '#8bc34a', '#795548'];
@@ -122,6 +133,30 @@ export interface CompareEntry {
     symbol: string;
     color: string;
     series: Series;
+}
+
+function AlertForm({ symbol, initial, onCreate }: { symbol: string; initial: number; onCreate: (price: number) => void }) {
+    const [value, setValue] = useState(String(Number(initial.toPrecision(8))));
+    const price = Number(value);
+    const ok = value.trim() !== '' && isFinite(price) && price > 0;
+    return (
+        <form
+            style={{ padding: 8, display: 'grid', gap: 8, width: 220 }}
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (ok) onCreate(price);
+            }}
+        >
+            <div className="fmc-title">Alert on {symbol}</div>
+            <label className="fmc-mut" style={{ display: 'grid', gap: 4 }}>
+                When the price crosses
+                <input className="fmc-input" autoFocus type="number" step="any" value={value} onChange={(e) => setValue(e.target.value)} />
+            </label>
+            <button type="submit" className="fmc-btn fmc-primary" disabled={!ok}>
+                Create alert
+            </button>
+        </form>
+    );
 }
 
 export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>(function FinmatesChart(props, ref) {
@@ -141,7 +176,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const rootRef = useRef<HTMLDivElement>(null);
     const plotRef = useRef<HTMLDivElement>(null);
     const [chart, setChart] = useState<Chart | null>(null);
-    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager } | null>(null);
+    const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines } | null>(null);
     const init = props.initialState;
     const [symbol, setSymbol] = useState(init?.symbol ?? props.symbol);
     const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
@@ -178,7 +213,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const feed = new DataController(c, price, datafeed);
         const indicators = new IndicatorManager(c, price);
         const drawings = new DrawingManager(c);
-        parts.current = { price, volume: vol, feed, indicators, drawings };
+        const lines = new PriceLines(c);
+        parts.current = { price, volume: vol, feed, indicators, drawings, lines };
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
         if (init?.drawings?.length) drawings.load(init.drawings);
@@ -207,6 +243,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             feed.destroy();
             indicators.destroy();
             drawings.destroy();
+            lines.destroy();
             c.destroy();
             parts.current = null;
             setChart(null);
@@ -230,6 +267,13 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             if (series === price) paint();
         });
     }, [chart, t]);
+
+    useEffect(() => {
+        const l = parts.current?.lines;
+        if (!l) return;
+        l.setLines(props.priceLines ?? []);
+        l.setEvents({ onMove: props.onPriceLineMove, onCancel: props.onPriceLineCancel, onClick: props.onPriceLineClick });
+    }, [chart, props.priceLines, props.onPriceLineMove, props.onPriceLineCancel, props.onPriceLineClick]);
 
     useEffect(() => {
         parts.current?.volume.applyOptions({ visible: volume });
@@ -369,8 +413,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (document.fullscreenElement) void document.exitFullscreen();
         else void el.requestFullscreen?.();
     };
-    const openMenu = (kind: NonNullable<Menu>['kind'], e: { currentTarget: HTMLElement }, group?: ToolDef['group']) =>
-        setMenu((m) => (m && m.kind === kind && m.group === group ? null : { kind, anchor: e.currentTarget, group }));
+    const openMenu = (kind: NonNullable<Menu>['kind'], e: { currentTarget: HTMLElement }, group?: ToolDef['group']) => {
+        // Read the button now: React clears currentTarget before a state updater runs.
+        const anchor = e.currentTarget;
+        setMenu((m) => (m && m.kind === kind && m.group === group ? null : { kind, anchor, group }));
+    };
 
     const dm = parts.current?.drawings;
     const im = parts.current?.indicators;
@@ -411,6 +458,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     <IconButton icon="undo" title="Undo (Ctrl+Z)" disabled={!dm?.history.canUndo} onClick={() => dm?.undo()} />
                     <IconButton icon="redo" title="Redo (Ctrl+Y)" disabled={!dm?.history.canRedo} onClick={() => dm?.redo()} />
                     <span className="fmc-grow" />
+                    {props.onCreateAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
                     {props.onThemeToggle && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} title="Switch theme" onClick={props.onThemeToggle} />}
                     <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
                     <IconButton icon="camera" title="Download picture" onClick={() => void download()} />
@@ -547,6 +595,19 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             value={selected.style.color}
                             onChange={(color) => {
                                 dm.update(selected.id, { style: { color } });
+                                setMenu(null);
+                            }}
+                        />
+                    )}
+                    {menu.kind === 'alert' && props.onCreateAlert && (
+                        <AlertForm
+                            symbol={status?.symbol?.symbol ?? symbol}
+                            initial={(() => {
+                                const last = parts.current?.price.lastPoint();
+                                return last ? ('close' in last ? last.close : last.value) : 0;
+                            })()}
+                            onCreate={(price) => {
+                                props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol);
                                 setMenu(null);
                             }}
                         />
