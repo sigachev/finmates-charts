@@ -3,7 +3,9 @@ import { distToSegment, extend, inRect, polylineDistance, rectEdgeDistance } fro
 import type { Anchor, DrawContext, Pt, ToolDef } from './types';
 
 const BLUE = '#2962ff';
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+/** Trend-based Fibonacci extension levels (multiples of the first move, from the pullback). */
+export const FIB_EXT_LEVELS = [0, 0.618, 1, 1.618, 2.618];
 const FIB_COLORS = ['#787b86', '#f23645', '#ff9800', '#4caf50', '#089981', '#00bcd4', '#787b86'];
 
 function stroke(c: DrawContext): void {
@@ -289,6 +291,53 @@ export const TOOLS: ToolDef[] = [
             const p0 = c.d.points[0].price;
             const p1 = c.d.points[1].price;
             return Math.min(...levels.map((l) => Math.abs(y - c.yOfPrice(p1 + (p0 - p1) * l))));
+        },
+    },
+    {
+        // Trend-based extension: A to B is the move, C the pullback; levels project the move from C.
+        type: 'fibExtension',
+        name: 'Fib extension',
+        group: 'Fibonacci',
+        points: 3,
+        style: { levels: FIB_EXT_LEVELS, showLabels: true, extendRight: false },
+        draw(c) {
+            const [a, b, p] = c.pts;
+            const [pa, pb, pc] = c.d.points;
+            stroke(c);
+            c.ctx.strokeStyle = withAlpha(c.d.style.color, 0.6);
+            setLineStyle(c.ctx, 'dashed', 1);
+            line(c, a, b);
+            if (!p || !pc) return;
+            line(c, b, p);
+            const levels = c.d.style.levels ?? FIB_EXT_LEVELS;
+            const x0 = p.x;
+            const x1 = c.d.style.extendRight ? c.width : p.x + Math.max(40, Math.abs(b.x - a.x));
+            const move = pb.price - pa.price;
+            levels.forEach((l, i) => {
+                const price = pc.price + move * l;
+                const y = c.yOfPrice(price);
+                const color = FIB_COLORS[i % FIB_COLORS.length];
+                c.ctx.strokeStyle = color;
+                setLineStyle(c.ctx, 'solid', 1);
+                line(c, { x: x0, y }, { x: x1, y });
+                if (c.d.style.showLabels !== false) {
+                    c.ctx.fillStyle = color;
+                    c.ctx.font = `${c.theme.fontSize}px ${c.theme.fontFamily}`;
+                    c.ctx.textAlign = 'left';
+                    c.ctx.textBaseline = 'bottom';
+                    c.ctx.fillText(`${l} (${c.formatPrice(price)})`, x1 + 4, y + 5);
+                }
+            });
+        },
+        hit(c, x, y) {
+            const [a, b, p] = c.pts;
+            const segs = Math.min(distToSegment({ x, y }, a, b), p ? distToSegment({ x, y }, b, p) : Infinity);
+            if (!p) return segs;
+            const [pa, pb, pc] = c.d.points;
+            const x1 = c.d.style.extendRight ? c.width : p.x + Math.max(40, Math.abs(b.x - a.x));
+            if (x < p.x - 4 || x > x1 + 4) return segs;
+            const levels = c.d.style.levels ?? FIB_EXT_LEVELS;
+            return Math.min(segs, ...levels.map((l) => Math.abs(y - c.yOfPrice(pc.price + (pb.price - pa.price) * l))));
         },
     },
     {

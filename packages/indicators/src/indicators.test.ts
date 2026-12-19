@@ -3,7 +3,7 @@ import type { Bar } from '@finmates/charts-core';
 import golden from './__fixtures__/golden.json';
 import { INDICATOR_BY_ID, INDICATORS } from './catalog';
 import { defaultInputs, plotValues, type IndicatorResult } from './types';
-import { ema, sma, sum } from './math';
+import { ema, highest, lowest, sma, sum } from './math';
 import { dayKey } from './session';
 
 const bars = golden.bars as Bar[];
@@ -63,13 +63,20 @@ describe('every indicator', () => {
         const r = def.compute(bars, defaultInputs(def), ctx);
         for (const p of def.plots) {
             const v = plotValues(r, p.id);
-            expect(v).toHaveLength(bars.length);
+            // Plots drawn ahead of price (Ichimoku leading spans) have extra values past the last bar.
+            expect(v.length).toBeGreaterThanOrEqual(bars.length);
+            if (v.length > bars.length) expect(id).toBe('ichimoku');
             expect(v.some((x) => isFinite(x))).toBe(true);
         }
     });
 });
 
 describe('math helpers', () => {
+    it('Ichimoku leading spans reach 25 bars past the last bar', () => {
+        const r = run('ichimoku');
+        expect(plotValues(r, 'spanA')).toHaveLength(bars.length + 25);
+        expect(isFinite(plotValues(r, 'spanB')[bars.length + 24])).toBe(true);
+    });
     it('sum skips windows with missing values', () => {
         expect(sum([1, NaN, 2, 3, 4], 2).map((x) => (isNaN(x) ? null : x))).toEqual([null, null, null, 5, 7]);
     });
@@ -81,5 +88,22 @@ describe('math helpers', () => {
         const t = Date.UTC(2026, 11, 19, 3, 0) / 1000; // 22:00 on the 18th in New York
         expect(dayKey(t, 'UTC')).toBe('2026-12-19');
         expect(dayKey(t, 'America/New_York')).toBe('2026-12-18');
+    });
+});
+
+describe('highest and lowest', () => {
+    it('match a plain window scan, including gaps', () => {
+        const v = Array.from({ length: 400 }, (_, i) => (i % 37 === 5 ? NaN : Math.sin(i * 1.7) * 100 + (i % 13)));
+        for (const n of [1, 2, 7, 30]) {
+            const hi = highest(v, n);
+            const lo = lowest(v, n);
+            for (let i = 0; i < v.length; i++) {
+                const w = i >= n - 1 ? v.slice(i - n + 1, i + 1) : [NaN];
+                const h = w.some((x) => isNaN(x)) ? NaN : Math.max(...w);
+                const l = w.some((x) => isNaN(x)) ? NaN : Math.min(...w);
+                expect(Object.is(hi[i], h) || hi[i] === h, `hi ${n} ${i}`).toBe(true);
+                expect(Object.is(lo[i], l) || lo[i] === l, `lo ${n} ${i}`).toBe(true);
+            }
+        }
     });
 });

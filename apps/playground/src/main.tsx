@@ -7,6 +7,9 @@ import { FinmatesChart, FinmatesMultiChart, Sparkline, localLayoutStore, type Ch
 const layouts = localLayoutStore();
 import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 import { LpDemo } from './LpDemo';
+import { runBench } from './bench';
+
+Object.assign(window, { runBench });
 
 const SAVED = 'finmates-charts-playground';
 

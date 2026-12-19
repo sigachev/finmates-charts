@@ -19,7 +19,7 @@ const C = {
     grey: '#787b86',
 };
 
-const len = (id = 'length', def = 14, label = 'Length'): InputDef => ({ id, label, type: 'int', default: def, min: 1, max: 1000, step: 1 });
+const len = (id = 'length', def = 14, label = 'Length'): InputDef => ({ id, label, type: 'int', default: def, min: 1, max: 1000, step: 1, lookback: true });
 const num = (id: string, label: string, def: number, step = 0.1, min = 0): InputDef => ({ id, label, type: 'float', default: def, step, min });
 const src = (def: Source = 'close'): InputDef => ({ id: 'source', label: 'Source', type: 'source', default: def, options: SOURCES });
 const maType = (def = 'SMA'): InputDef => ({ id: 'maType', label: 'Smoothing', type: 'select', default: def, options: ['SMA', 'EMA', 'WMA', 'RMA'] });
@@ -44,9 +44,14 @@ function atrOf(bars: Bar[], length: number): Values {
     return rma(trueRange(bars), length);
 }
 
+/** Moves values by `by` bars; a forward shift adds bars past the end (the Ichimoku cloud ahead of price). */
 function shift(v: Values, by: number): Values {
-    const out = nan(v.length);
+    const out = nan(v.length + Math.max(0, by));
     for (let i = 0; i < v.length; i++) {
+        const j = i - by;
+        if (j >= 0 && j < v.length) out[i] = v[j];
+    }
+    for (let i = v.length; i < out.length; i++) {
         const j = i - by;
         if (j >= 0 && j < v.length) out[i] = v[j];
     }
@@ -577,6 +582,7 @@ export const INDICATORS: IndicatorDefinition[] = [
         inputs: [],
         plots: [{ id: 'obv', title: 'OBV', kind: 'line', color: C.blue, lineWidth: 1.5 }],
         precision: 0,
+        cumulative: true,
         compute: (bars) => {
             let acc = 0;
             return {

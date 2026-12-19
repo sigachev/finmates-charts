@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { darkTheme, lightTheme, type Chart, type Resolution } from '@finmates/charts-core';
-import { FinmatesChart, type ChartState, type FinmatesChartProps } from './FinmatesChart';
+import { FinmatesChart, type FinmatesChartProps } from './FinmatesChart';
+import type { ChartState } from './state';
 import { injectCss, themeVars } from './styles';
 
 export type MultiLayout = '1' | '2h' | '2v' | '3' | '4';

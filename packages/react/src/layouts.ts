@@ -1,4 +1,4 @@
-import type { ChartState } from './FinmatesChart';
+import type { ChartState } from './state';
 
 export interface LayoutInfo {
     id: string;

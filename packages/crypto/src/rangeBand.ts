@@ -1,4 +1,4 @@
-import { setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PanePrimitive, type PaneView } from '@finmates/charts-core';
+import { Series, setLineStyle, withAlpha, type Chart, type ChartPointer, type Pane, type PanePrimitive, type PaneView, type Time } from '@finmates/charts-core';
 
 export interface RangeBandOptions {
     lower: number;
@@ -12,6 +12,12 @@ export interface RangeBandOptions {
     onChange?: (lower: number, upper: number) => { lower: number; upper: number } | void;
     /** Shown in the middle of the band, e.g. "Fees ~ $12/day · in range 82%". */
     caption?: string;
+    /**
+     * When the position was opened (and closed). With these the band covers only the position's life,
+     * and each bar is shaded by whether its close was inside the range, so you can see when it earned fees.
+     */
+    from?: Time;
+    to?: Time;
 }
 
 /**
@@ -24,6 +30,8 @@ export class RangeBand {
     private o: RangeBandOptions;
     private dragging: 'lower' | 'upper' | null = null;
     private hover: 'lower' | 'upper' | null = null;
+    private shareKey = '';
+    private share: number | null = null;
 
     constructor(private readonly chart: Chart, options: Partial<RangeBandOptions> & { lower: number; upper: number }, private readonly pane: Pane = chart.mainPane) {
         this.o = { mode: 'position', inRangeColor: '#2688eb', outOfRangeColor: '#ff9800', ...options };
@@ -59,6 +67,28 @@ export class RangeBand {
         this.chart.invalidate();
     }
 
+    /** Share of bars (0-1) whose close was inside the range during the position's life; null without `from`. */
+    timeInRange(): number | null {
+        const s = this.chart.getMainSeries();
+        if (!s || this.o.from === undefined) return null;
+        const data = s.getDisplayData();
+        const key = `${data.length}:${data[data.length - 1]?.time}:${Series.valueOf(data[data.length - 1] ?? { time: 0, value: 0 })}:${this.o.lower}:${this.o.upper}:${this.o.from}:${this.o.to}`;
+        if (key === this.shareKey) return this.share;
+        const lo = Math.min(this.o.lower, this.o.upper);
+        const hi = Math.max(this.o.lower, this.o.upper);
+        let n = 0;
+        let inside = 0;
+        for (const p of data) {
+            if (p.time < this.o.from || (this.o.to !== undefined && p.time > this.o.to)) continue;
+            const v = Series.valueOf(p);
+            n++;
+            if (v >= lo && v <= hi) inside++;
+        }
+        this.shareKey = key;
+        this.share = n ? inside / n : null;
+        return this.share;
+    }
+
     /** Whether the last price is inside the range. */
     inRange(): boolean {
         const s = this.chart.getMainSeries();
@@ -83,8 +113,18 @@ export class RangeBand {
         const c = this.color();
         const yU = ps.priceToY(Math.max(this.o.lower, this.o.upper));
         const yL = ps.priceToY(Math.min(this.o.lower, this.o.upper));
-        ctx.fillStyle = withAlpha(c, this.o.mode === 'plan' ? 0.14 : 0.09);
-        ctx.fillRect(0, yU, width, yL - yU);
+        let x0 = 0;
+        let x1 = width;
+        if (this.o.from !== undefined) {
+            const ts = this.chart.timeScale;
+            x0 = Math.max(0, ts.indexToX(ts.timeToIndex(this.o.from)) - ts.barSpacing / 2);
+            if (this.o.to !== undefined) x1 = Math.min(width, ts.indexToX(ts.timeToIndex(this.o.to)) + ts.barSpacing / 2);
+            if (x1 <= x0) return;
+            this.shadeBars(v, yU, yL);
+        } else {
+            ctx.fillStyle = withAlpha(c, this.o.mode === 'plan' ? 0.14 : 0.09);
+            ctx.fillRect(0, yU, width, yL - yU);
+        }
         for (const [y, edge] of [
             [yU, 'upper'],
             [yL, 'lower'],
@@ -93,8 +133,8 @@ export class RangeBand {
             ctx.strokeStyle = c;
             setLineStyle(ctx, this.o.mode === 'plan' ? 'solid' : 'dashed', this.hover === edge || this.dragging === edge ? 2 : 1);
             ctx.beginPath();
-            ctx.moveTo(0, yy);
-            ctx.lineTo(width, yy);
+            ctx.moveTo(x0, yy);
+            ctx.lineTo(x1, yy);
             ctx.stroke();
             if (this.o.mode === 'plan') {
                 // Grip in the middle of the edge.
@@ -115,13 +155,38 @@ export class RangeBand {
             ctx.fillStyle = c;
             ctx.textAlign = 'left';
             ctx.textBaseline = 'bottom';
-            ctx.fillText(text, 8, yU - 4 < v.top + 12 ? yU + 16 : yU - 4);
+            ctx.fillText(text, x0 + 8, yU - 4 < v.top + 12 ? yU + 16 : yU - 4);
         }
         const pct = ((Math.max(this.o.lower, this.o.upper) / Math.min(this.o.lower, this.o.upper) - 1) * 100).toFixed(1);
         ctx.textAlign = 'right';
         ctx.textBaseline = 'top';
         ctx.fillStyle = v.theme.textMuted;
-        ctx.fillText(`${this.inRange() ? 'In range' : 'Out of range'} · width ${pct}%`, width - 8, yU + 4);
+        const share = this.timeInRange();
+        const life = share === null ? '' : ` · in range ${Math.round(share * 100)}% of the time`;
+        ctx.fillText(`${this.inRange() ? 'In range' : 'Out of range'} · width ${pct}%${life}`, x1 - 8, yU + 4);
+    }
+
+    /** One column per bar of the position's life: in-range colour when the close was inside, else the warning colour. */
+    private shadeBars(v: PaneView, yU: number, yL: number): void {
+        const s = this.chart.getMainSeries();
+        if (!s) return;
+        const { ctx, ts, from, to } = v;
+        const lo = Math.min(this.o.lower, this.o.upper);
+        const hi = Math.max(this.o.lower, this.o.upper);
+        const inside = new Path2D();
+        const outside = new Path2D();
+        const w = ts.barSpacing;
+        for (let i = from; i <= to; i++) {
+            const p = s.at(i);
+            if (!p || p.time < this.o.from! || (this.o.to !== undefined && p.time > this.o.to)) continue;
+            const val = Series.valueOf(p);
+            (val >= lo && val <= hi ? inside : outside).rect(ts.indexToX(i) - w / 2, yU, w, yL - yU);
+        }
+        const a = this.o.mode === 'plan' ? 0.16 : 0.12;
+        ctx.fillStyle = withAlpha(this.o.inRangeColor, a);
+        ctx.fill(inside);
+        ctx.fillStyle = withAlpha(this.o.outOfRangeColor, a);
+        ctx.fill(outside);
     }
 
     private edgeAt(p: ChartPointer): 'lower' | 'upper' | null {

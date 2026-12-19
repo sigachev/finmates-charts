@@ -51,15 +51,16 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                             valueArea: profile === 'volume',
                             widthRatio: 0.18,
                         });
+                        const t0 = bars[bars.length - 120].time;
                         const band = new RangeBand(chart, {
                             lower,
                             upper,
+                            from: t0,
                             mode: 'plan',
                             label: 'Your range',
                             caption: 'Fees ~ $14/day',
                             onChange: (lo, hi) => setRange({ lower: lo, upper: hi }),
                         });
-                        const t0 = bars[bars.length - 120].time;
                         const marks = new EventMarks(chart, [
                             { time: t0, kind: 'add', text: 'Added 1.2 ETH + 2,800 USDC' },
                             { time: bars[bars.length - 70].time, kind: 'collect', text: 'Collected $41.20 fees' },

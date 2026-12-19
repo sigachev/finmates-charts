@@ -1,6 +1,6 @@
 import {
     Emitter, isBar, setLineStyle, withAlpha,
-    type Bar, type Chart, type LineStyle, type Pane, type PanePrimitive, type PaneView, type Series, type SeriesType,
+    type Bar, type Chart, type LineStyle, type Pane, type PanePrimitive, type PaneView, type Series, type SeriesPoint, type SeriesType, type Time,
 } from '@finmates/charts-core';
 import { INDICATOR_BY_ID } from './catalog';
 import { defaultInputs, plotValues, type IndicatorDefinition, type IndicatorResult, type InputValue } from './types';
@@ -34,6 +34,8 @@ let uidSeq = 0;
 export class IndicatorInstance {
     readonly series = new Map<string, Series>();
     result: IndicatorResult = {};
+    /** Number of bars the result was computed from. */
+    count = 0;
     readonly primitive: PanePrimitive;
 
     constructor(
@@ -96,20 +98,34 @@ export class IndicatorInstance {
             const b = plotValues(this.result, f.to);
             if (!a.length || !b.length) continue;
             const lo = Math.max(0, from - 1);
-            const hi = Math.min(a.length - 1, to + 1);
-            for (let i = lo; i < hi; i++) {
-                const a0 = a[i], a1 = a[i + 1], b0 = b[i], b1 = b[i + 1];
-                if ([a0, a1, b0, b1].some((v) => isNaN(v))) continue;
-                const x0 = ts.indexToX(i);
-                const x1 = ts.indexToX(i + 1);
-                ctx.fillStyle = f.colorBelow && a0 + a1 < b0 + b1 ? f.colorBelow : f.color;
-                ctx.beginPath();
-                ctx.moveTo(x0, ps.priceToY(a0));
-                ctx.lineTo(x1, ps.priceToY(a1));
-                ctx.lineTo(x1, ps.priceToY(b1));
-                ctx.lineTo(x0, ps.priceToY(b0));
-                ctx.closePath();
-                ctx.fill();
+            const hi = Math.min(a.length - 1, b.length - 1, to + 1);
+            // One polygon per run of segments with the same colour (top edge forward, bottom edge back):
+            // far cheaper than a shape per bar when thousands of bars are visible.
+            const above = new Path2D();
+            const below = new Path2D();
+            let i = lo;
+            while (i < hi) {
+                const ok = (k: number) => !isNaN(a[k]) && !isNaN(a[k + 1]) && !isNaN(b[k]) && !isNaN(b[k + 1]);
+                if (!ok(i)) {
+                    i++;
+                    continue;
+                }
+                const isBelow = (k: number) => !!f.colorBelow && a[k] + a[k + 1] < b[k] + b[k + 1];
+                const kind = isBelow(i);
+                let e = i;
+                while (e + 1 < hi && ok(e + 1) && isBelow(e + 1) === kind) e++;
+                const path = kind ? below : above;
+                path.moveTo(ts.indexToX(i), ps.priceToY(a[i]));
+                for (let k = i + 1; k <= e + 1; k++) path.lineTo(ts.indexToX(k), ps.priceToY(a[k]));
+                for (let k = e + 1; k >= i; k--) path.lineTo(ts.indexToX(k), ps.priceToY(b[k]));
+                path.closePath();
+                i = e + 1;
+            }
+            ctx.fillStyle = f.color;
+            ctx.fill(above);
+            if (f.colorBelow) {
+                ctx.fillStyle = f.colorBelow;
+                ctx.fill(below);
             }
         }
         for (const l of this.def.levels ?? []) {
@@ -144,8 +160,12 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
 
     constructor(private readonly chart: Chart, private source: Series) {
         super();
-        this.unsub = chart.on('seriesData', ({ series }) => {
-            if (series === this.source) this.items.forEach((it) => this.compute(it));
+        this.unsub = chart.on('seriesData', ({ series, from }) => {
+            if (series !== this.source) return;
+            const bars = this.sourceBars();
+            this.items.forEach((it) => {
+                if (from === undefined || this.source.priceAction || !this.computeTail(it, bars, from)) this.compute(it, bars);
+            });
         });
     }
 
@@ -244,26 +264,111 @@ export class IndicatorManager extends Emitter<IndicatorEvents> {
         this.clear();
     }
 
-    private compute(inst: IndicatorInstance): void {
-        const bars = (this.source.priceAction ? this.source.getDisplayData() : this.source.getData()).filter(isBar) as Bar[];
-        let result: IndicatorResult;
+    private sourceBars(): Bar[] {
+        const d = this.source.priceAction ? this.source.getDisplayData() : this.source.getData();
+        // Bar series hold only bars; skip the copy.
+        if (d.length && isBar(d[0]) && isBar(d[d.length - 1])) return d as Bar[];
+        return d.filter(isBar) as Bar[];
+    }
+
+    private run(inst: IndicatorInstance, bars: Bar[]): IndicatorResult {
         try {
-            result = inst.def.compute(bars, inst.inputs, { interval: this.chart.timeScale.intervalSeconds, timeZone: this.chart.options.timeZone });
+            return inst.def.compute(bars, inst.inputs, { interval: this.chart.timeScale.intervalSeconds, timeZone: this.chart.options.timeZone });
         } catch (e) {
             console.error(`finmates-charts: ${inst.def.id} failed`, e);
-            result = {};
-        }
-        inst.result = result;
-        for (const plot of inst.def.plots) {
-            const values = plotValues(result, plot.id);
-            const colors = result.colors?.[plot.id];
-            const points = [];
-            for (let i = 0; i < bars.length; i++) {
-                const v = values[i];
-                if (v === undefined || isNaN(v)) continue;
-                points.push(colors?.[i] ? { time: bars[i].time, value: v, color: colors[i] } : { time: bars[i].time, value: v });
-            }
-            inst.series.get(plot.id)?.setData(points);
+            return {};
         }
     }
+
+    private compute(inst: IndicatorInstance, bars: Bar[] = this.sourceBars()): void {
+        const result = this.run(inst, bars);
+        inst.result = result;
+        inst.count = bars.length;
+        for (const plot of inst.def.plots) inst.series.get(plot.id)?.setData(this.points(inst, plot.id, bars, 0));
+    }
+
+    /** Plot points from index `start` on; values past the last bar (forward shifts) get extrapolated times. */
+    private points(inst: IndicatorInstance, plotId: string, bars: readonly Bar[], start: number): SeriesPoint[] {
+        const values = plotValues(inst.result, plotId);
+        const colors = inst.result.colors?.[plotId];
+        const n = bars.length;
+        const interval = this.chart.timeScale.intervalSeconds;
+        const out: SeriesPoint[] = [];
+        for (let i = start; i < values.length; i++) {
+            const v = values[i];
+            if (v === undefined || isNaN(v)) continue;
+            const time = i < n ? bars[i].time : bars[n - 1].time + (i - n + 1) * interval;
+            out.push(colors?.[i] ? { time, value: v, color: colors[i] } : { time, value: v });
+        }
+        return out;
+    }
+
+    /**
+     * Live update: only bars from `from` on changed. Recomputes a window of recent bars, checks it matches
+     * the full result where they overlap (so the values have settled), and patches the end. Returns false
+     * when that isn't safe; the caller then recomputes everything.
+     */
+    private computeTail(inst: IndicatorInstance, bars: Bar[], from: Time): boolean {
+        const n = bars.length;
+        let c = n;
+        while (c > 0 && bars[c - 1].time >= from) c--;
+        // Bars before `from` are unchanged (the series says so); they must all have been computed already.
+        if (c === 0 || n - c > 50 || c > inst.count) return false;
+        const warm = warmupFor(inst.def, inst.inputs);
+        const s = c - 2 * warm;
+        if (s <= 0) return false;
+        const q = s + warm;
+        const tail = this.run(inst, bars.slice(s));
+        const plots = inst.def.plots.map((p) => p.id);
+        const offsets: Record<string, number> = {};
+        for (const id of plots) {
+            const a = plotValues(inst.result, id);
+            const b = plotValues(tail, id);
+            const off = inst.def.cumulative ? a[q] - b[q - s] : 0;
+            for (const k of [q, q + 1]) {
+                if (!same(a[k], b[k - s] + off)) return false;
+            }
+            offsets[id] = off;
+        }
+        // Patch the stored arrays in place: copying 100k values per tick adds up.
+        const next: IndicatorResult = { ...inst.result, colors: { ...inst.result.colors } };
+        for (const id of plots) {
+            const a = plotValues(inst.result, id);
+            const b = plotValues(tail, id);
+            const off = offsets[id];
+            a.length = q;
+            for (let i = q - s; i < b.length; i++) a.push(b[i] + off);
+            next[id] = a;
+            const ca = inst.result.colors?.[id];
+            const cb = tail.colors?.[id];
+            if (ca || cb) {
+                const merged = ca ?? [];
+                merged.length = q;
+                for (let i = q - s; i < (cb?.length ?? 0); i++) merged.push(cb![i]);
+                next.colors![id] = merged;
+            }
+        }
+        inst.result = next;
+        inst.count = n;
+        const time = bars[q].time;
+        for (const id of plots) inst.series.get(id)?.setTail(time, this.points(inst, id, bars, q));
+        return true;
+    }
+}
+
+function warmupFor(def: IndicatorDefinition, inputs: Record<string, InputValue>): number {
+    if (def.warmup) return def.warmup(inputs);
+    let longest = 1;
+    for (const i of def.inputs) {
+        const v = inputs[i.id];
+        if (i.lookback && typeof v === 'number' && v > longest) longest = v;
+    }
+    return Math.max(300, Math.ceil(longest) * 40);
+}
+
+function same(a: number | undefined, b: number | undefined): boolean {
+    const x = a ?? NaN;
+    const y = b ?? NaN;
+    if (isNaN(x) || isNaN(y)) return isNaN(x) && isNaN(y);
+    return Math.abs(x - y) <= 1e-7 * Math.max(1, Math.abs(x));
 }

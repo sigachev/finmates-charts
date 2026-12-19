@@ -87,8 +87,18 @@ export class DataController {
         if (!on && this.baseBars.length) {
             const r = this.status.resolution;
             const base = this.status.symbol ? baseResolutionFor(r, this.status.symbol.resolutions) : r;
-            this.series.setData(base === r ? this.baseBars : aggregateBars(this.baseBars, r));
+            this.series.setData(this.build(base ?? r, r));
         }
+    }
+
+    /**
+     * Bars to show. Built bars (4h from 1h) whose bucket starts before the oldest loaded bar may be missing
+     * part of their data, so the oldest one is left out while older history exists.
+     */
+    private build(base: Resolution, resolution: Resolution, noMore = this.status.noMore): Bar[] {
+        if (base === resolution) return this.baseBars;
+        const bars = aggregateBars(this.baseBars, resolution);
+        return !noMore && bars.length > 1 ? bars.slice(1) : bars;
     }
 
     onStatus(fn: (s: DataStatus) => void): () => void {
@@ -115,7 +125,7 @@ export class DataController {
             this.baseBars = bars;
             if (this.drivesChart) this.chart.applyOptions({ interval: resolutionSeconds(resolution) });
             if (info.precision !== undefined) this.series.applyOptions({ precision: info.precision });
-            this.series.setData(base === resolution ? bars : aggregateBars(bars, resolution));
+            this.series.setData(this.build(base, resolution, noMore));
             if (this.drivesChart) this.chart.timeScale.scrollToRealtime();
             this.setStatus({ loading: false, noMore });
             if (this.datafeed.subscribeBars) {
@@ -145,7 +155,7 @@ export class DataController {
             const older = bars.filter((b) => b.time < first);
             this.baseBars = [...older, ...this.baseBars];
             if (older.length) {
-                this.series.setData(base === s.resolution ? this.baseBars : aggregateBars(this.baseBars, s.resolution));
+                this.series.setData(this.build(base, s.resolution, noMore || older.length === 0));
             }
             this.setStatus({ noMore: noMore || older.length === 0 });
         } catch (e) {

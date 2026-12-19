@@ -5,6 +5,7 @@ import {
     lightTheme,
     DataController,
     resolutionLabel,
+    formatPrice,
     withAlpha,
     type Chart,
     type BrickOptions,
@@ -20,12 +21,15 @@ import {
     type PriceScaleMode,
     type Resolution,
     type Series,
+    type SeriesPoint,
     type SeriesType,
     type TimeZoneMode,
 } from '@finmates/charts-core';
 import { DrawingManager, TOOLS, type Drawing, type MagnetMode, type ToolDef } from '@finmates/charts-drawings';
-import { IndicatorManager, type IndicatorInstance, type IndicatorState } from '@finmates/charts-indicators';
+import { IndicatorManager, type IndicatorInstance } from '@finmates/charts-indicators';
 import { IndicatorPicker, IndicatorSettings, SymbolSearch } from './dialogs';
+import { migrateChartState, type ChartState } from './state';
+import { DrawingStyleForm } from './DrawingStyle';
 import { Icons } from './icons';
 import { Legend } from './Legend';
 import { injectCss, themeVars } from './styles';
@@ -54,22 +58,6 @@ export const CHART_TYPES: { type: SeriesType; label: string; group: 'Time' | 'Pr
     { type: 'range', label: 'Range', group: 'Price action' },
 ];
 
-/** Everything needed to restore a chart: save it with your user, load it back with `initialState`. */
-export interface ChartState {
-    version: 1;
-    symbol: string;
-    interval: Resolution;
-    chartType: SeriesType;
-    /** Box size, reversal and lines for Renko, Kagi, point & figure, line break and range. */
-    brick?: Partial<BrickOptions>;
-    scaleMode: PriceScaleMode;
-    timeZone: TimeZoneMode;
-    /** Symbols drawn on top of the main one for comparison. */
-    compare?: string[];
-    indicators: IndicatorState[];
-    drawings: Drawing[];
-}
-
 export interface FinmatesChartProps {
     datafeed: Datafeed;
     symbol: string;
@@ -85,7 +73,8 @@ export interface FinmatesChartProps {
     volume?: boolean;
     /** Default indicators on a fresh chart, e.g. [{ type: 'ema', inputs: { length: 21 } }]. */
     defaultIndicators?: { type: string; inputs?: Record<string, number | string | boolean> }[];
-    initialState?: Partial<ChartState>;
+    /** A saved state (any version; older ones are upgraded). */
+    initialState?: Partial<ChartState> | unknown;
     /** Called (debounced) when anything worth saving changed. */
     onStateChange?: (state: ChartState) => void;
     onSymbolChange?: (symbol: string) => void;
@@ -117,8 +106,8 @@ export interface FinmatesChartHandle {
     indicators: IndicatorManager | null;
     drawings: DrawingManager | null;
     getState(): ChartState | null;
-    /** Loads a saved state: symbol, interval, chart type, indicators, drawings. */
-    setState(state: Partial<ChartState>): void;
+    /** Loads a saved state (any version): symbol, interval, chart type, indicators, drawings. */
+    setState(state: Partial<ChartState> | unknown): void;
     /** Scrolls to a date, loading older history when needed. */
     goTo(time: number): Promise<void>;
     screenshot(): Promise<Blob | null>;
@@ -136,7 +125,7 @@ const TIME_ZONES: { value: TimeZoneMode | 'exchange'; label: string }[] = [
 const GROUPS: ToolDef['group'][] = ['Lines', 'Channels', 'Shapes', 'Fibonacci', 'Measure', 'Positions', 'Annotations'];
 
 type Menu = {
-    kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'alert' | 'layouts' | 'goto' | 'context';
+    kind: 'type' | 'interval' | 'settings' | 'tools' | 'color' | 'style' | 'alert' | 'layouts' | 'goto' | 'context';
     anchor: Anchor;
     group?: ToolDef['group'];
     /** Right-click: where, and what was under the pointer. */
@@ -335,7 +324,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const parts = useRef<{ price: Series; volume: Series; feed: DataController; indicators: IndicatorManager; drawings: DrawingManager; lines: PriceLines; replay: ReplayController; marks: MarksLayer } | null>(null);
     const [replay, setReplay] = useState<ReplayState | null>(null);
     const [pickingReplay, setPickingReplay] = useState(false);
-    const init = props.initialState;
+    const init = useMemo(() => migrateChartState(props.initialState), []); // eslint-disable-line react-hooks/exhaustive-deps
     const [symbol, setSymbol] = useState(init?.symbol ?? props.symbol);
     const [interval, setIntervalState] = useState<Resolution>(init?.interval ?? props.interval ?? '1D');
     const [chartType, setChartType] = useState<SeriesType>(init?.chartType ?? props.chartType ?? 'candles');
@@ -355,11 +344,20 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
-    // Props that change later win over the saved state.
-    useEffect(() => setSymbol(props.symbol), [props.symbol]);
+    // Props that change later win over the saved state (not on mount: the saved state wins then).
+    const mounted = useRef(false);
     useEffect(() => {
-        if (props.interval) setIntervalState(props.interval);
+        if (mounted.current) setSymbol(props.symbol);
+    }, [props.symbol]);
+    useEffect(() => {
+        if (mounted.current && props.interval) setIntervalState(props.interval);
     }, [props.interval]);
+    useEffect(() => {
+        mounted.current = true;
+    }, []);
+    // Drawings of the other symbols (the current symbol's are in the drawing manager).
+    const drawingsBySymbol = useRef<Record<string, Drawing[]>>({ ...init?.drawings });
+    const drawingsSymbol = useRef(symbol);
 
     // ---------- create the chart once ----------
     useEffect(() => {
@@ -377,12 +375,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         parts.current = { price, volume: vol, feed, indicators, drawings, lines, replay: replayCtl, marks };
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
-        if (init?.drawings?.length) drawings.load(init.drawings);
+        drawings.load(drawingsBySymbol.current[symbol] ?? []);
         const offs = [
             feed.onStatus(setStatus),
             indicators.on('change', bump),
             drawings.history.subscribe(bump),
-            replayCtl.on('change', (r) => setReplay(r.active ? { ...r } : null)),
+            replayCtl.on('change', (r) => {
+                setReplay(r.active ? { ...r } : null);
+                marks.setMaxTime(r.active ? r.time : null);
+            }),
             c.on('contextMenu', (p) => {
                 const root = rootRef.current;
                 if (!root || !p.pane) return;
@@ -403,10 +404,12 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 setSelected(s ? { ...s } : null);
             }),
             drawings.on('edit', (d) => {
-                if (d.type === 'text' || d.type === 'callout') {
-                    const text = window.prompt('Text', d.style.text ?? '');
-                    if (text !== null) drawings.update(d.id, { style: { text } });
-                }
+                // Double-click: open the drawing's settings next to it.
+                const r = c.element.getBoundingClientRect();
+                const pane = c.panes[d.pane] ?? c.mainPane;
+                const a = d.points[0];
+                drawings.select(d.id);
+                setMenu({ kind: 'style', anchor: pointAnchor(r.left + c.timeToX(a.time), r.top + pane.priceScale.priceToY(a.price)) });
             }),
         ];
         setChart(c);
@@ -432,15 +435,19 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (!chart || !parts.current) return;
         chart.applyOptions({ theme: t });
         const { price, volume: vol } = parts.current;
-        const paint = () =>
-            vol.setData(
-                (price.priceAction ? price.getDisplayData() : price.getData()).map((b) =>
-                    'close' in b ? { time: b.time, value: b.volume ?? 0, color: withAlpha(b.close >= b.open ? t.up : t.down, 0.4) } : { time: b.time, value: 0 },
-                ),
-            );
-        paint();
-        return chart.on('seriesData', ({ series }) => {
-            if (series === price) paint();
+        const up = withAlpha(t.up, 0.4);
+        const down = withAlpha(t.down, 0.4);
+        const point = (b: SeriesPoint): SeriesPoint => ('close' in b ? { time: b.time, value: b.volume ?? 0, color: b.close >= b.open ? up : down } : { time: b.time, value: 0 });
+        const bars = () => (price.priceAction ? price.getDisplayData() : price.getData());
+        vol.setData(bars().map(point));
+        return chart.on('seriesData', ({ series, from }) => {
+            if (series !== price) return;
+            const all = bars();
+            if (from === undefined || price.priceAction) return vol.setData(all.map(point));
+            // Live tick: only the last bar(s) changed.
+            let i = all.length;
+            while (i > 0 && all[i - 1].time >= from) i--;
+            vol.setTail(from, all.slice(i).map(point));
         });
     }, [chart, t]);
 
@@ -469,12 +476,38 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         chart?.applyOptions({ timeZone });
     }, [chart, timeZone]);
 
+    // Each symbol has its own drawings: park the old symbol's, bring out the new one's.
+    useEffect(() => {
+        const dm = parts.current?.drawings;
+        if (!dm || drawingsSymbol.current === symbol) return;
+        drawingsBySymbol.current[drawingsSymbol.current] = dm.toJSON();
+        drawingsSymbol.current = symbol;
+        dm.load(drawingsBySymbol.current[symbol] ?? []);
+        dm.history.clear();
+    }, [chart, symbol]);
+
     useEffect(() => {
         if (!chart || !parts.current) return;
         parts.current.replay.stop();
         setPickingReplay(false);
         void parts.current.feed.load(symbol, interval);
     }, [chart, symbol, interval]);
+
+    // Screen readers: symbol, interval, type and the last price.
+    useEffect(() => {
+        if (!chart || !parts.current) return;
+        const { price } = parts.current;
+        const name = status?.symbol?.name ?? symbol;
+        const label = CHART_TYPES.find((c) => c.type === chartType)?.label ?? chartType;
+        const describe = () => {
+            const d = price.getData();
+            const last = d[d.length - 1];
+            const v = last ? ('close' in last ? last.close : last.value) : undefined;
+            chart.setAccessibleLabel(`${name}, ${resolutionLabel(interval)} ${label.toLowerCase()} chart${v !== undefined ? `, last price ${formatPrice(v, price.options.precision)}` : ''}.`);
+        };
+        describe();
+        return chart.on('seriesData', ({ series, kind }) => series === price && kind === 'data' && describe());
+    }, [chart, status?.symbol, symbol, interval, chartType]);
 
     // Marks from the datafeed, for the loaded date range.
     useEffect(() => {
@@ -540,7 +573,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                 c = { series, feed: new DataController(chart, series, datafeed, 500, false), color };
                 map.set(sym, c);
             }
-            void c.feed.load(sym, interval);
+            // Only (re)load what's new or on another interval; adding one symbol doesn't reload the others.
+            if (c.feed.status.resolution !== interval || (!c.feed.status.symbol && !c.feed.status.loading)) void c.feed.load(sym, interval);
         });
         setCompareEntries([...map.entries()].map(([sym, c]) => ({ symbol: sym, color: c.color, series: c.series })));
     }, [chart, compare, interval, datafeed]);
@@ -566,7 +600,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const getState = useCallback((): ChartState | null => {
         const p = parts.current;
         if (!p) return null;
-        return { version: 1, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, compare, indicators: p.indicators.toJSON(), drawings: p.drawings.toJSON() };
+        const drawings: Record<string, Drawing[]> = {};
+        for (const [k, v] of Object.entries(drawingsBySymbol.current)) if (v.length && k !== drawingsSymbol.current) drawings[k] = v;
+        const own = p.drawings.toJSON();
+        if (own.length) drawings[drawingsSymbol.current] = own;
+        return { version: 2, symbol, interval, chartType, brick, scaleMode, timeZone: tzChoice, compare, indicators: p.indicators.toJSON(), drawings };
     }, [symbol, interval, chartType, brick, scaleMode, tzChoice, compare]);
 
     useEffect(() => {
@@ -587,9 +625,13 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         };
     }, [chart, getState, onStateChange]);
 
-    const applyState = useCallback((st: Partial<ChartState>) => {
+    const applyState = useCallback((raw: Partial<ChartState> | unknown) => {
         const p = parts.current;
-        if (!p) return;
+        const st = migrateChartState(raw);
+        if (!p || !st) return;
+        drawingsBySymbol.current = { ...st.drawings };
+        const sym = st.symbol ?? drawingsSymbol.current;
+        drawingsSymbol.current = sym;
         if (st.symbol) setSymbol(st.symbol);
         if (st.interval) setIntervalState(st.interval);
         if (st.chartType) setChartType(st.chartType);
@@ -598,7 +640,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (st.timeZone) setTzChoice(st.timeZone);
         setCompare(st.compare ?? []);
         p.indicators.load(st.indicators ?? []);
-        p.drawings.load(st.drawings ?? []);
+        p.drawings.load(drawingsBySymbol.current[sym] ?? []);
+        p.drawings.history.clear();
     }, []);
 
     const goTo = useCallback(
@@ -833,16 +876,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 <option value="dashed">Dashed</option>
                                 <option value="dotted">Dotted</option>
                             </select>
-                            {(selected.type === 'text' || selected.type === 'callout') && (
-                                <IconButton
-                                    icon="text"
-                                    title="Edit text"
-                                    onClick={() => {
-                                        const text = window.prompt('Text', selected.style.text ?? '');
-                                        if (text !== null) dm.update(selected.id, { style: { text } });
-                                    }}
-                                />
-                            )}
+                            <IconButton icon="gear" title="Drawing settings" onClick={(e) => openMenu('style', e)} />
                             <IconButton icon={selected.locked ? 'lock' : 'unlock'} title={selected.locked ? 'Unlock' : 'Lock'} onClick={() => dm.update(selected.id, { locked: !selected.locked })} />
                             <IconButton icon="copy" title="Clone" onClick={() => dm.clone(selected.id)} />
                             <IconButton icon="trash" title="Delete" onClick={() => dm.remove(selected.id)} />
@@ -894,6 +928,9 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                                 setMenu(null);
                             }}
                         />
+                    )}
+                    {menu.kind === 'style' && selected && dm && (
+                        <DrawingStyleForm key={selected.id} drawing={selected} onChange={(style) => dm.update(selected.id, { style })} />
                     )}
                     {menu.kind === 'goto' && (
                         <GoToForm

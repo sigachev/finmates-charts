@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PriceScale, niceStep } from './priceScale';
 import { aggregateBars, baseResolutionFor, bucketStart, resolutionSeconds } from './resolution';
-import { heikinAshi } from './series';
+import { Series, heikinAshi } from './series';
 import { TimeScale } from './timeScale';
 import { timeMarks } from './timeLabels';
 import { UndoStack } from './history';
+import { DataController } from './datafeed';
 import type { Bar } from './types';
 
 const bar = (time: number, o: number, h: number, l: number, c: number, v = 1): Bar => ({ time, open: o, high: h, low: l, close: c, volume: v });
@@ -171,5 +172,68 @@ describe('undo', () => {
         const u = new UndoStack<number>(() => {});
         u.push('same', 1, 1);
         expect(u.canUndo).toBe(false);
+    });
+});
+
+describe('series live updates', () => {
+    const defaults = { up: 'g', down: 'r', accent: 'b' };
+    const bars = Array.from({ length: 50 }, (_, i) => bar(1000 + i * 60, 10 + i, 12 + i, 9 + i, 10 + i + (i % 3) - 1));
+
+    for (const type of ['candles', 'heikinAshi', 'line', 'area'] as const) {
+        it(`${type}: updating the end gives the same data as setting it all`, () => {
+            const live = new Series(type, {}, defaults);
+            live.setData(bars.slice(0, 40));
+            for (let i = 40; i < 50; i++) {
+                live.update({ ...bars[i], close: bars[i].close - 1 });
+                live.update(bars[i]);
+            }
+            const full = new Series(type, {}, defaults);
+            full.setData(bars);
+            expect(live.getDisplayData()).toEqual(full.getDisplayData());
+        });
+    }
+
+    it('setTail replaces points from a time on', () => {
+        const s = new Series('line', {}, defaults);
+        s.setData(bars.map((b) => ({ time: b.time, value: b.close })));
+        s.setTail(bars[45].time, [{ time: bars[46].time, value: 1 }, { time: bars[49].time + 60, value: 2 }]);
+        const d = s.getData();
+        expect(d.length).toBe(47);
+        expect(d[44].time).toBe(bars[44].time);
+        expect(d[45]).toEqual({ time: bars[46].time, value: 1 });
+    });
+
+    it('alignTail places the end like a full align, including points past the last bar', () => {
+        const times = bars.map((b) => b.time);
+        const indexOf = new Map(times.map((t, i) => [t, i]));
+        const last = times[times.length - 1];
+        const pts = [...bars.map((b) => ({ time: b.time, value: b.close })), { time: last + 120, value: 5 }];
+        const a = new Series('line', {}, defaults);
+        a.setData(pts.slice(0, 30));
+        a.align(indexOf, times.length, last, 60);
+        a.setTail(pts[25].time, pts.slice(25));
+        a.alignTail(pts[25].time, indexOf, times.length, last, 60);
+        const b = new Series('line', {}, defaults);
+        b.setData(pts);
+        b.align(indexOf, times.length, last, 60);
+        for (let i = 0; i < times.length + 3; i++) expect(a.at(i)).toEqual(b.at(i));
+        expect(a.at(times.length + 1)).toEqual({ time: last + 120, value: 5 });
+    });
+});
+
+describe('data controller', () => {
+    it('leaves out the oldest built bar while it may be missing older data', async () => {
+        const t0 = Date.UTC(2026, 0, 1, 1) / 1000; // 01:00, inside the 00:00-04:00 bucket
+        const hours = Array.from({ length: 12 }, (_, i) => bar(t0 + i * 3600, 10, 11, 9, 10));
+        const feed = {
+            resolveSymbol: async () => ({ symbol: 'X', name: 'X', resolutions: ['60'] }),
+            getBars: async () => ({ bars: hours, noMore: false }),
+        };
+        const fakeChart = { on: () => () => undefined, applyOptions: () => undefined, timeScale: { scrollToRealtime: () => undefined } };
+        const s = new Series('candles', {}, { up: 'g', down: 'r', accent: 'b' });
+        const dc = new DataController(fakeChart as never, s, feed);
+        await dc.load('X', '240');
+        // Buckets 00:00 (partial, left out), 04:00, 08:00, 12:00.
+        expect(s.getData().map((b) => new Date(b.time * 1000).getUTCHours())).toEqual([4, 8, 12]);
     });
 });

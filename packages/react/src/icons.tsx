@@ -23,6 +23,7 @@ export const Icons: Record<string, ReactElement> = {
     text: P('M5 6h14M12 6v13'),
     callout: P('M4 5h16v10H10l-4 4v-4H4z'),
     fibRetracement: P('M3 5h18M3 10h18M3 14h18M3 19h18'),
+    fibExtension: P('M3 19l6-12 4 6M11 5h10M11 10h10M11 15h10M11 20h10'),
     priceRange: P('M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4'),
     dateRange: P('M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4'),
     datePriceRange: P('M5 5h14v14H5zM9 12h6M12 9v6'),

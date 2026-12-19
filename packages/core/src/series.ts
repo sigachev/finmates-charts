@@ -38,6 +38,15 @@ export interface SeriesOptions {
 
 export type SeriesPoint = Bar | ValuePoint;
 
+/**
+ * What changed in a series. 'data' = everything may have changed. 'update', 'append' and 'tail' only
+ * touch points with time >= `from`, so the chart and indicators can redo just the end.
+ */
+export type SeriesChange =
+    | { kind: 'data' }
+    | { kind: 'options' }
+    | { kind: 'update' | 'append' | 'tail'; from: Time };
+
 let seq = 0;
 
 export class Series {
@@ -48,7 +57,7 @@ export class Series {
     readonly overlayScale = new PriceScale();
 
     /** Set by the chart: called after data or options change. */
-    onChange?: (series: Series, kind: 'data' | 'update' | 'options') => void;
+    onChange?: (series: Series, change: SeriesChange) => void;
 
     /**
      * Compare series are multiplied by this so they start where the main series starts in the visible
@@ -94,9 +103,9 @@ export class Series {
         Object.assign(this.options, options, options.brick ? { brick: { ...this.options.brick, ...options.brick } } : {});
         this.syncOverlay();
         if (rebrick) {
-            this.transform();
-            this.onChange?.(this, 'data');
-        } else this.onChange?.(this, 'options');
+            this.transform(true);
+            this.onChange?.(this, { kind: 'data' });
+        } else this.onChange?.(this, { kind: 'options' });
     }
 
     /** True for Renko, Kagi and the other types whose bars don't follow time. */
@@ -106,14 +115,34 @@ export class Series {
 
     setType(type: SeriesType): void {
         this.type = type;
-        this.transform();
-        this.onChange?.(this, 'data');
+        this.transform(true);
+        this.onChange?.(this, { kind: 'data' });
     }
 
-    setData(points: SeriesPoint[]): void {
-        this.raw = [...points].sort((a, b) => a.time - b.time);
-        this.transform();
-        this.onChange?.(this, 'data');
+    setData(points: readonly SeriesPoint[]): void {
+        const raw = [...points];
+        for (let i = 1; i < raw.length; i++) {
+            if (raw[i].time < raw[i - 1].time) {
+                raw.sort((a, b) => a.time - b.time);
+                break;
+            }
+        }
+        this.raw = raw;
+        this.transform(true);
+        this.onChange?.(this, { kind: 'data' });
+    }
+
+    /**
+     * Replaces every point at or after `from` with `points` (sorted, all at or after `from`). Cheaper than
+     * setData when only the end changed (live indicator values, a re-aggregated last bucket).
+     */
+    setTail(from: Time, points: readonly SeriesPoint[]): void {
+        let i = this.raw.length;
+        while (i > 0 && this.raw[i - 1].time >= from) i--;
+        this.raw.length = i;
+        for (const p of points) this.raw.push(p);
+        if (!this.transformTail(i)) this.transform(false);
+        this.onChange?.(this, this.priceAction ? { kind: 'data' } : { kind: 'tail', from });
     }
 
     /** Adds a point or replaces the last one with the same time. Returns true if a new point was added. */
@@ -125,8 +154,8 @@ export class Series {
             this.raw.push(point);
             added = true;
         } else return false;
-        this.transform();
-        this.onChange?.(this, added ? 'data' : 'update');
+        if (!this.transformTail(this.raw.length - 1)) this.transform(false);
+        this.onChange?.(this, this.priceAction ? { kind: 'data' } : { kind: added ? 'append' : 'update', from: point.time });
         return added;
     }
 
@@ -139,11 +168,31 @@ export class Series {
         return this.data;
     }
 
-    /** Lines the series up with the chart's bars. */
-    align(indexOf: Map<Time, number>, count: number): void {
+    /**
+     * Lines the series up with the chart's bars. Points past the last bar (indicators drawn ahead, like the
+     * Ichimoku cloud) are placed at the bar they would fall on, counted with `interval`.
+     */
+    align(indexOf: Map<Time, number>, count: number, lastTime?: Time, interval = 0): void {
         this.byIndex = new Array(count);
-        for (const p of this.data) {
-            const i = indexOf.get(p.time);
+        this.placeFrom(0, indexOf, count, lastTime, interval);
+    }
+
+    /** Re-aligns only points with time >= from (after update, append or setTail). */
+    alignTail(from: Time, indexOf: Map<Time, number>, count: number, lastTime?: Time, interval = 0): void {
+        let k = this.byIndex.length;
+        while (k > 0 && (!this.byIndex[k - 1] || this.byIndex[k - 1]!.time >= from)) k--;
+        this.byIndex.length = k;
+        if (k < count) this.byIndex.length = count;
+        let j = this.data.length;
+        while (j > 0 && this.data[j - 1].time >= from) j--;
+        this.placeFrom(j, indexOf, count, lastTime, interval);
+    }
+
+    private placeFrom(j: number, indexOf: Map<Time, number>, count: number, lastTime: Time | undefined, interval: number): void {
+        for (; j < this.data.length; j++) {
+            const p = this.data[j];
+            let i = indexOf.get(p.time);
+            if (i === undefined && lastTime !== undefined && interval > 0 && p.time > lastTime) i = count - 1 + Math.round((p.time - lastTime) / interval);
             if (i !== undefined) this.byIndex[i] = p;
         }
     }
@@ -194,11 +243,39 @@ export class Series {
         this.overlayScale.marginBottom = this.options.overlayMarginBottom;
     }
 
-    private transform(): void {
+    /** Updates display data from raw index `i` on. Returns false when a full transform is needed. */
+    private transformTail(i: number): boolean {
+        if (this.priceAction) return false;
+        if (this.data === this.raw) return true;
+        if (this.type === 'heikinAshi') {
+            if (i === 0) return false;
+            const prev = this.data[i - 1] as Bar | undefined;
+            if (!prev || prev.time !== this.raw[i - 1].time) return false;
+            this.data.length = i;
+            for (let k = i; k < this.raw.length; k++) {
+                const b = this.raw[k];
+                if (!isBarPoint(b)) return false;
+                const p = this.data[k - 1] as Bar;
+                this.data.push(haBar(b, (p.open + p.close) / 2));
+            }
+            return true;
+        }
+        if (this.data.length < i) return false;
+        this.data.length = i;
+        for (let k = i; k < this.raw.length; k++) {
+            const p = this.raw[k];
+            this.data.push('close' in p ? { time: p.time, value: p.close } : p);
+        }
+        return true;
+    }
+
+    /** `full` also recomputes the automatic box size (on new data, not on every live tick). */
+    private transform(full: boolean): void {
         const bars = () => this.raw.filter(isBarPoint);
         if (this.priceAction) {
             const b = this.options.brick.boxSize;
-            this.brickBox = typeof b === 'number' && b > 0 ? b : autoBoxSize(bars());
+            if (typeof b === 'number' && b > 0) this.brickBox = b;
+            else if (full || !this.brickBox) this.brickBox = autoBoxSize(bars());
         }
         const o = { ...this.options.brick, boxSize: this.brickBox };
         if (this.type === 'heikinAshi') this.data = heikinAshi(bars());
@@ -207,7 +284,7 @@ export class Series {
         else if (this.type === 'kagi') this.data = kagi(bars(), o);
         else if (this.type === 'pointFigure') this.data = pointFigure(bars(), o);
         else if (this.type === 'range') this.data = rangeBars(bars(), o);
-        else if (this.isOhlc || !this.raw.length || !('close' in this.raw[0])) this.data = this.raw;
+        else if (this.isOhlc || (this.raw.length && !('close' in this.raw[0]))) this.data = this.raw;
         else this.data = this.raw.map((p) => ('close' in p ? { time: p.time, value: p.close } : p));
     }
 }
@@ -216,16 +293,16 @@ function isBarPoint(p: SeriesPoint): p is Bar {
     return 'close' in p;
 }
 
+function haBar(b: Bar, open: number): Bar {
+    const close = (b.open + b.high + b.low + b.close) / 4;
+    return { time: b.time, open, close, high: Math.max(b.high, open, close), low: Math.min(b.low, open, close), volume: b.volume };
+}
+
 export function heikinAshi(bars: Bar[]): Bar[] {
     const out: Bar[] = [];
-    let prevOpen = 0;
-    let prevClose = 0;
     bars.forEach((b, i) => {
-        const close = (b.open + b.high + b.low + b.close) / 4;
-        const open = i === 0 ? (b.open + b.close) / 2 : (prevOpen + prevClose) / 2;
-        out.push({ time: b.time, open, close, high: Math.max(b.high, open, close), low: Math.min(b.low, open, close), volume: b.volume });
-        prevOpen = open;
-        prevClose = close;
+        const p = out[i - 1];
+        out.push(haBar(b, p ? (p.open + p.close) / 2 : (b.open + b.close) / 2));
     });
     return out;
 }

@@ -16,6 +16,9 @@ export class MarksLayer {
     private hovered: Mark | null = null;
     private readonly prim: PanePrimitive;
     private detach: () => void;
+    private maxTime: number | null = null;
+    /** Where each mark was drawn last frame (hit tests and the hover text use it). */
+    private placed = new Map<Mark, { x: number; y: number; r: number }>();
 
     constructor(private readonly chart: Chart, private readonly pane: Pane = chart.mainPane) {
         this.prim = { draw: (v) => this.draw(v), drawOverlay: (v) => this.tip(v) };
@@ -27,7 +30,15 @@ export class MarksLayer {
     }
 
     setMarks(marks: Mark[]): void {
-        this.marks = marks;
+        this.marks = [...marks].sort((a, b) => a.time - b.time);
+        this.hovered = null;
+        this.chart.invalidate();
+    }
+
+    /** Hides marks after a time (bar replay must not show what happens next). null shows all. */
+    setMaxTime(time: number | null): void {
+        if (time === this.maxTime) return;
+        this.maxTime = time;
         this.hovered = null;
         this.chart.invalidate();
     }
@@ -37,33 +48,44 @@ export class MarksLayer {
         this.detach();
     }
 
-    private place(m: Mark): { x: number; y: number; r: number } | null {
+    /** Positions of the marks on visible bars; marks on the same bar and side stack up. */
+    private layout(v: PaneView): void {
+        this.placed.clear();
         const ts = this.chart.timeScale;
-        if (!ts.count) return null;
-        const index = ts.timeToIndex(m.time);
+        if (!ts.count) return;
         const ps = this.pane.priceScale;
         const r = Math.max(6, Math.min(9, ts.barSpacing * 0.45));
-        const k = KIND[m.kind] ?? KIND.info;
-        if (m.price !== undefined) return { x: ts.indexToX(index), y: ps.priceToY(m.price), r };
-        const bar = this.chart.getMainSeries()?.at(index);
-        if (!bar) return null;
-        const hi = 'high' in bar ? bar.high : bar.value;
-        const lo = 'low' in bar ? bar.low : bar.value;
-        // Stack marks on the same bar so they don't cover each other.
-        const same = this.marks.filter((x) => x.price === undefined && ts.timeToIndex(x.time) === index && (KIND[x.kind] ?? KIND.info).below === k.below);
-        const n = same.indexOf(m);
-        const off = (r * 2 + 2) * Math.max(0, n);
-        return { x: ts.indexToX(index), y: k.below ? ps.priceToY(lo) + r + 6 + off : ps.priceToY(hi) - r - 6 - off, r };
+        const main = this.chart.getMainSeries();
+        const stack = new Map<string, number>();
+        for (const m of this.marks) {
+            if (this.maxTime !== null && m.time > this.maxTime) break;
+            const index = ts.timeToIndex(m.time);
+            if (index < v.from - 1 || index > v.to + 1) continue;
+            const x = ts.indexToX(index);
+            if (m.price !== undefined) {
+                this.placed.set(m, { x, y: ps.priceToY(m.price), r });
+                continue;
+            }
+            const bar = main?.at(index);
+            if (!bar) continue;
+            const k = KIND[m.kind] ?? KIND.info;
+            const key = `${index}:${k.below}`;
+            const n = stack.get(key) ?? 0;
+            stack.set(key, n + 1);
+            const off = (r * 2 + 2) * n;
+            const hi = 'high' in bar ? bar.high : bar.value;
+            const lo = 'low' in bar ? bar.low : bar.value;
+            this.placed.set(m, { x, y: k.below ? ps.priceToY(lo) + r + 6 + off : ps.priceToY(hi) - r - 6 - off, r });
+        }
     }
 
     private draw(v: PaneView): void {
+        this.layout(v);
         const { ctx } = v;
         ctx.font = `600 ${v.theme.fontSize}px ${v.theme.fontFamily}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        for (const m of this.marks) {
-            const at = this.place(m);
-            if (!at || at.x < -20 || at.x > v.width + 20) continue;
+        for (const [m, at] of this.placed) {
             const k = KIND[m.kind] ?? KIND.info;
             ctx.fillStyle = m.color ?? k.color;
             ctx.beginPath();
@@ -76,7 +98,7 @@ export class MarksLayer {
 
     private tip(v: PaneView): void {
         const m = this.hovered;
-        const at = m && this.place(m);
+        const at = m && this.placed.get(m);
         if (!m || !at || !(m.text ?? m.label)) return;
         const text = m.text ?? m.label ?? '';
         const ctx = v.ctx;
@@ -98,10 +120,7 @@ export class MarksLayer {
     private move(p: ChartPointer): void {
         let found: Mark | null = null;
         if (p.pane === this.pane) {
-            for (const m of this.marks) {
-                const at = this.place(m);
-                if (at && Math.hypot(at.x - p.x, at.y - p.y) <= at.r + 3) found = m;
-            }
+            for (const [m, at] of this.placed) if (Math.hypot(at.x - p.x, at.y - p.y) <= at.r + 3) found = m;
         }
         if (found !== this.hovered) {
             this.hovered = found;

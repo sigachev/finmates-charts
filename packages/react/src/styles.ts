@@ -58,6 +58,8 @@ export const CSS = `
 .fmc-lrow .fmc-btn svg{width:14px;height:14px}
 .fmc-title{font-weight:600;font-size:13px}
 .fmc-mut{color:var(--fmc-muted)}
+.fmc-check{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.fmc-input[aria-invalid=true]{border-color:var(--fmc-down)}
 .fmc-num{font-variant-numeric:tabular-nums}
 .fmc-pop{position:absolute;z-index:20;background:var(--fmc-panel);border:1px solid var(--fmc-border);border-radius:8px;box-shadow:var(--fmc-shadow);padding:4px;min-width:180px;max-height:420px;overflow:auto}
 .fmc-item{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--fmc-text);font:inherit;text-align:left;cursor:pointer}
