@@ -68,6 +68,8 @@ export interface ChartEvents extends Record<string, unknown> {
     click: ChartPointer;
     layoutChange: void;
     dataChange: void;
+    /** A series' data changed ('data' = replaced or bar added, 'update' = last bar changed). */
+    seriesData: { series: Series; kind: 'data' | 'update' };
     contextMenu: ChartPointer;
 }
 
@@ -394,6 +396,7 @@ export class Chart extends Emitter<ChartEvents> {
         if (s === this.mainSeries) this.rebuildTimeline();
         else s.align(this.indexOf, this.timeScale.count);
         this.invalidate();
+        this.emit('seriesData', { series: s, kind });
         this.emit('dataChange', undefined);
         this.emitCrosshair();
     }
