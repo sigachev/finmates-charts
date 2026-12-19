@@ -347,13 +347,18 @@ export class Chart extends Emitter<ChartEvents> {
 
     private measureAxisWidth(): number {
         const ctx = this.bctx;
+        const t = this.options.theme;
+        ctx.font = `${t.fontSize}px ${t.fontFamily}`;
         let widest = 0;
         for (const p of this.panes) {
             const ps = p.priceScale;
             const r = ps.range();
             for (const v of [r.min, r.max]) {
-                const text = ps.format(ps.untransform(v), this.axisPrecision(p));
-                widest = Math.max(widest, ctx.measureText(text).width);
+                const price = ps.untransform(v);
+                // Ticks use the axis precision; last-value labels use the series' own (often more decimals).
+                for (const text of [ps.format(price, this.axisPrecision(p)), ps.format(price), ...p.series.map((s) => ps.format(price, s.options.precision))]) {
+                    widest = Math.max(widest, ctx.measureText(text).width);
+                }
             }
         }
         return Math.max(this.options.minPriceAxisWidth, Math.ceil(widest + 18));
@@ -627,6 +632,15 @@ export class Chart extends Emitter<ChartEvents> {
             for (const l of prim.axisLabels?.(view) ?? []) {
                 labels.push({ y: ps.priceToY(l.price), text: l.text ?? ps.format(l.price), bg: l.background, fg: l.color ?? '#ffffff' });
             }
+        }
+        // Spread labels that would overlap, keeping their order.
+        const h = this.options.theme.fontSize + 9;
+        labels.sort((a, b) => a.y - b.y);
+        for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + h);
+        const overflow = labels.length ? labels[labels.length - 1].y + h / 2 - bottom : 0;
+        if (overflow > 0) {
+            labels[labels.length - 1].y -= overflow;
+            for (let i = labels.length - 2; i >= 0; i--) labels[i].y = Math.min(labels[i].y, labels[i + 1].y - h);
         }
         for (const l of labels) this.axisLabel(ctx, x0, l.y, l.text, l.bg, l.fg, top, bottom);
         ctx.restore();

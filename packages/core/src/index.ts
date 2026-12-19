@@ -10,3 +10,4 @@ export * from './pane';
 export * from './chart';
 export * from './datafeed';
 export * from './history';
+export * from './sparkline';

@@ -1,24 +1,86 @@
-import { createChart, DataController } from '@finmates/charts-core';
-import { DrawingManager } from '@finmates/charts-drawings';
-import { IndicatorManager } from '@finmates/charts-indicators';
-import { demoDatafeed } from './demoDatafeed';
+import { StrictMode, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { aggregateBars, type Bar } from '@finmates/charts-core';
+import { FinmatesChart, Sparkline, type ChartState } from '@finmates/charts-react';
+import { demoDatafeed, demoMinuteBars } from './demoDatafeed';
 
-const root = document.getElementById('root')!;
-const chart = createChart(root, { timeZone: 'UTC' });
-const price = chart.mainPane.addSeries('candles', { title: 'BTC', priceLineVisible: true });
-const volume = chart.mainPane.addSeries('histogram', { scale: 'overlay', format: 'volume', lastValueVisible: false, legend: false });
-chart.setMainSeries(price);
-chart.on('seriesData', ({ series }) => {
-    if (series !== price) return;
-    volume.setData(
-        price.getData().map((b) => ('close' in b ? { time: b.time, value: b.volume ?? 0, color: b.close >= b.open ? 'rgba(38,166,154,0.45)' : 'rgba(239,83,80,0.45)' } : b)),
+const SAVED = 'fm-charts-playground';
+
+function loadSaved(): Partial<ChartState> | undefined {
+    try {
+        return JSON.parse(localStorage.getItem(SAVED) ?? 'null') ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function App() {
+    const params = new URLSearchParams(location.search);
+    const [theme, setTheme] = useState<'dark' | 'light'>(params.get('theme') === 'light' ? 'light' : 'dark');
+    const [symbol, setSymbol] = useState('BTC');
+    const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
+    const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
+    const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
+    const rows = useMemo(
+        () =>
+            ['BTC', 'ETH', 'SOL'].map((s) => {
+                const hourly = aggregateBars(demoMinuteBars(s), '60').slice(-24 * 7);
+                const daily = aggregateBars(demoMinuteBars(s), '1D').slice(-30);
+                const first = hourly[0].close;
+                const last = hourly[hourly.length - 1].close;
+                return { s, hourly, daily, last, change: ((last - first) / first) * 100 };
+            }),
+        [],
     );
-});
-const indicators = new IndicatorManager(chart, price);
-indicators.add('ema', { length: 21 });
-indicators.add('bb');
-indicators.add('rsi');
-const drawings = new DrawingManager(chart);
-const feed = new DataController(chart, price, demoDatafeed);
-void feed.load('BTC', '60');
-Object.assign(window as unknown as Record<string, unknown>, { chart, price, indicators, drawings, feed });
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: bg, color: text, font: '13px -apple-system, Segoe UI, Roboto, sans-serif' }}>
+            <div style={{ flex: 1, minHeight: 420, padding: 8 }}>
+                <FinmatesChart
+                    datafeed={demoDatafeed}
+                    symbol={symbol}
+                    interval="60"
+                    theme={theme}
+                    timeZone="UTC"
+                    defaultIndicators={[{ type: 'ema', inputs: { length: 21 } }, { type: 'bb' }, { type: 'rsi' }]}
+                    initialState={initial}
+                    onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
+                    onSymbolChange={setSymbol}
+                    onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                    style={{ borderRadius: 8, border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)'}` }}
+                />
+            </div>
+            <table style={{ margin: '0 8px 8px', borderCollapse: 'collapse' }}>
+                <thead>
+                    <tr style={{ color: theme === 'dark' ? '#8b8f98' : '#6b7280', textAlign: 'left' }}>
+                        <th style={{ padding: 6 }}>Token</th>
+                        <th>Price</th>
+                        <th>7d</th>
+                        <th>7d line</th>
+                        <th>7d area</th>
+                        <th>30d bars</th>
+                        <th>30d candles</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((r) => (
+                        <tr key={r.s} style={{ cursor: 'pointer' }} onClick={() => setSymbol(r.s)}>
+                            <td style={{ padding: 6, fontWeight: 600 }}>{r.s}</td>
+                            <td>{r.last.toFixed(2)}</td>
+                            <td style={{ color: r.change >= 0 ? '#26a69a' : '#ef5350' }}>{r.change.toFixed(2)}%</td>
+                            <td><Sparkline data={r.hourly.map((b: Bar) => b.close)} theme={theme} label={`${r.s} 7 days`} /></td>
+                            <td><Sparkline data={r.hourly.map((b: Bar) => b.close)} type="area" theme={theme} lastDot baseline /></td>
+                            <td><Sparkline data={r.daily.map((b: Bar) => b.close)} type="bars" theme={theme} baseline={r.daily[0].close} /></td>
+                            <td><Sparkline data={r.daily} type="candles" theme={theme} /></td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+        <App />
+    </StrictMode>,
+);

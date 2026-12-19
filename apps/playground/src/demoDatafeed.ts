@@ -22,7 +22,7 @@ const HISTORY_MINUTES = 60 * 24 * 120;
 
 const cache = new Map<string, Bar[]>();
 
-function minuteBars(symbol: string): Bar[] {
+export function demoMinuteBars(symbol: string): Bar[] {
     const hit = cache.get(symbol);
     if (hit) return hit;
     const cfg = SYMBOLS[symbol];
@@ -41,7 +41,7 @@ function minuteBars(symbol: string): Bar[] {
             hi = Math.max(hi, price);
             lo = Math.min(lo, price);
         }
-        out.push({ time, open, high: hi, low: lo, close: price, volume: Math.round(50 + rand() * 400 * (1 + Math.abs(drift) * 800)) });
+        out.push({ time, open, high: hi, low: lo, close: price, volume: Math.round(20 + 600 * rand() ** 4 * (1 + Math.abs(drift) * 1500)) });
     }
     cache.set(symbol, out);
     return out;
@@ -51,18 +51,18 @@ export const demoDatafeed: Datafeed = {
     async resolveSymbol(symbol: string): Promise<SymbolInfo> {
         const s = symbol.toUpperCase();
         if (!SYMBOLS[s]) throw new Error(`Unknown symbol ${symbol}`);
-        return { symbol: s, name: SYMBOLS[s].name, resolutions: ['1', '60', '1D'], exchange: 'Demo' };
+        return { symbol: s, name: SYMBOLS[s].name, resolutions: ['1', '60', '1D'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined };
     },
     async getBars(symbol, resolution, to: Time, countBack) {
         await new Promise((r) => setTimeout(r, 120));
-        const minutes = minuteBars(symbol);
+        const minutes = demoMinuteBars(symbol);
         const all = resolution === '1' ? minutes : aggregateBars(minutes, resolution);
         const upto = all.filter((b) => b.time < to);
         return { bars: upto.slice(-countBack), noMore: upto.length <= countBack };
     },
     subscribeBars(symbol, resolution, onBar) {
         const rand = rng(Date.now());
-        const minutes = minuteBars(symbol);
+        const minutes = demoMinuteBars(symbol);
         let last = { ...(resolution === '1' ? minutes : aggregateBars(minutes, resolution)).slice(-1)[0] };
         const id = setInterval(() => {
             const c = last.close * (1 + (rand() - 0.5) * 0.0015);
@@ -74,6 +74,6 @@ export const demoDatafeed: Datafeed = {
     async searchSymbols(query: string) {
         return Object.entries(SYMBOLS)
             .filter(([s, v]) => s.includes(query.toUpperCase()) || v.name.toLowerCase().includes(query.toLowerCase()))
-            .map(([s, v]) => ({ symbol: s, name: v.name, resolutions: ['1', '60', '1D'], exchange: 'Demo' }));
+            .map(([s, v]) => ({ symbol: s, name: v.name, resolutions: ['1', '60', '1D'], exchange: 'Demo', type: 'crypto' as const, logoUrl: undefined }));
     },
 };

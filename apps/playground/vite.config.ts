@@ -7,6 +7,7 @@ const pkg = (name: string) => resolve(__dirname, `../../packages/${name}/src/ind
 export default defineConfig({
     plugins: [react()],
     resolve: {
+        dedupe: ['react', 'react-dom'],
         alias: {
             '@finmates/charts-core': pkg('core'),
             '@finmates/charts-indicators': pkg('indicators'),
