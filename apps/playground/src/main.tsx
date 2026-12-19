@@ -18,7 +18,7 @@ function loadSaved(): Partial<ChartState> | undefined {
 function App() {
     const params = new URLSearchParams(location.search);
     const [theme, setTheme] = useState<'dark' | 'light'>(params.get('theme') === 'light' ? 'light' : 'dark');
-    const [symbol, setSymbol] = useState('BTC');
+    const [symbol, setSymbol] = useState(params.get('symbol') ?? 'BTC');
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
@@ -41,7 +41,7 @@ function App() {
         );
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: bg, color: text, font: '13px -apple-system, Segoe UI, Roboto, sans-serif' }}>
-            <div style={{ flex: 1, minHeight: 420, padding: 8 }}>
+            <div style={{ flex: 1, minHeight: 420, padding: 8 }} id="chart">
                 <FinmatesChart
                     datafeed={demoDatafeed}
                     symbol={symbol}
@@ -53,10 +53,11 @@ function App() {
                     onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                    onReady={(api) => void Object.assign(window, { fm: api })}
                     style={{ borderRadius: 8, border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)'}` }}
                 />
             </div>
-            <table style={{ margin: '0 8px 8px', borderCollapse: 'collapse' }}>
+            <table id="list" style={{ margin: '0 8px 8px', borderCollapse: 'collapse' }}>
                 <thead>
                     <tr style={{ color: theme === 'dark' ? '#8b8f98' : '#6b7280', textAlign: 'left' }}>
                         <th style={{ padding: 6 }}>Token</th>

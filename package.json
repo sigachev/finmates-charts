@@ -1,7 +1,10 @@
 {
   "name": "fm-charts",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "build": "npm run build -w @finmates/charts-core -w @finmates/charts-indicators -w @finmates/charts-drawings -w @finmates/charts-crypto -w @finmates/charts-react",
     "test": "vitest run",
@@ -19,5 +22,27 @@
     "vite": "^5.4.11",
     "vite-plugin-dts": "^4.3.0",
     "vitest": "^2.1.8"
-  }
+  },
+  "license": "MIT",
+  "description": "Financial charts for the web: candles, indicators, drawing tools and DeFi liquidity views.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sigachev/fm-charts.git"
+  },
+  "keywords": [
+    "chart",
+    "charts",
+    "candlestick",
+    "trading",
+    "financial-charts",
+    "technical-analysis",
+    "indicators",
+    "crypto",
+    "defi",
+    "uniswap",
+    "stocks",
+    "canvas",
+    "react",
+    "typescript"
+  ]
 }

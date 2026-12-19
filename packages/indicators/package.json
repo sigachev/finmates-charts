@@ -5,9 +5,28 @@
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "require": "./dist/index.cjs" } },
-  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "sideEffects": false,
-  "scripts": { "build": "vite build" },
-  "dependencies": { "@finmates/charts-core": "0.1.0" }
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@finmates/charts-core": "0.1.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sigachev/fm-charts.git",
+    "directory": "packages/indicators"
+  },
+  "homepage": "https://github.com/sigachev/fm-charts#readme"
 }
