@@ -98,7 +98,7 @@ export class TimeAxis {
 
     /** Moves the view by dx pixels; positive dx shows older bars. */
     pan(dx: number): void {
-        this.rightPad += dx / this.pxPerBar;
+        this.rightPad -= dx / this.pxPerBar;
         this.clampOffset();
     }
 

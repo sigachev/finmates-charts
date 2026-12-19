@@ -164,14 +164,43 @@ test.describe('chart page', () => {
         expect(errors).toEqual([]);
     });
 
+    test('dragging the chart to the right shows older bars and loads more history', async ({ page }) => {
+        const errors = await open(page);
+        const state = () => page.evaluate(() => {
+            const c = (window as any).fm.chart;
+            return { from: c.timeAxis.barWindow().from, count: c.timeAxis.count, x: c.timeAxis.indexToX(c.timeAxis.lastIndex - 20) };
+        });
+        const before = await state();
+        const box = (await page.locator('canvas[role="application"]').boundingBox())!;
+        const y = box.y + box.height * 0.4;
+        await page.mouse.move(box.x + 200, y);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 500, y, { steps: 6 });
+        const during = await state();
+        // The bars follow the pointer.
+        expect(during.x - before.x).toBeGreaterThan(250);
+        expect(during.from).toBeLessThan(before.from);
+        await page.mouse.up();
+        for (let k = 0; k < 12; k++) {
+            await page.mouse.move(box.x + 100, y);
+            await page.mouse.down();
+            await page.mouse.move(box.x + 700, y, { steps: 6 });
+            await page.mouse.up();
+            await page.waitForTimeout(150);
+        }
+        await expect.poll(async () => (await state()).count).toBeGreaterThan(before.count);
+        expect(errors).toEqual([]);
+    });
+
     test('keyboard scrolls and zooms; the chart has a label for screen readers', async ({ page }) => {
         const errors = await open(page);
         const canvas = page.locator('canvas[role="application"]');
         await expect(canvas).toHaveAttribute('aria-label', /Bitcoin|BTC/);
         await canvas.focus();
         const before = await page.evaluate(() => (window as any).fm.chart.timeAxis.rightPad);
+        // Left arrow goes back in time: the newest bar moves toward (and past) the right edge.
         await page.keyboard.press('ArrowLeft');
-        expect(await page.evaluate(() => (window as any).fm.chart.timeAxis.rightPad)).toBeGreaterThan(before);
+        expect(await page.evaluate(() => (window as any).fm.chart.timeAxis.rightPad)).toBeLessThan(before);
         const px = await page.evaluate(() => (window as any).fm.chart.timeAxis.pxPerBar);
         await page.keyboard.press('+');
         expect(await page.evaluate(() => (window as any).fm.chart.timeAxis.pxPerBar)).toBeGreaterThan(px);

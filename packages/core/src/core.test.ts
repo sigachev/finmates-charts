@@ -98,13 +98,25 @@ describe('time scale', () => {
         expect(t.indexToX(5)).toBe(x);
     });
 
+    it('panning right (positive) brings older bars into view, like dragging the chart', () => {
+        const t = new TimeAxis();
+        t.width = 800;
+        t.setTimes(Array.from({ length: 500 }, (_, i) => i), 1);
+        t.showLatest();
+        const x = t.indexToX(450);
+        const from = t.barWindow().from;
+        t.pan(80);
+        expect(t.indexToX(450)).toBeCloseTo(x + 80);
+        expect(t.barWindow().from).toBeLessThan(from);
+    });
+
     it('never pans every bar off screen', () => {
         const t = new TimeAxis();
         t.width = 800;
         t.setTimes(Array.from({ length: 100 }, (_, i) => i), 1);
-        t.pan(1e6);
-        expect(t.barWindow().to).toBeGreaterThanOrEqual(1);
         t.pan(-1e6);
+        expect(t.barWindow().to).toBeGreaterThanOrEqual(1);
+        t.pan(1e6);
         expect(t.barWindow().from).toBeLessThanOrEqual(98);
     });
 });
