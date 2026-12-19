@@ -2,6 +2,8 @@
 
 Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
+Working with an AI coding assistant? Have it read [AGENTS.md](AGENTS.md) first.
+
 ## Setup
 
 ```bash
@@ -36,4 +38,4 @@ Add a definition to `packages/indicators/src/catalog.ts`: `id`, `name`, `categor
 
 ## Adding a drawing tool
 
-Add a `ToolDef` to `packages/drawings/src/tools.ts` with `draw` and `hit`, and an icon in `packages/react/src/icons.tsx`.
+Add a `ToolDef` to `packages/drawings/src/moreTools.ts` (the `shapeTool` helper turns one description of lines, fills and texts into both drawing and hit-testing), and an icon with the same key in `packages/react/src/icons.tsx`.

@@ -526,6 +526,25 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [range, setRange] = useState<string | null>(null);
     /** A date range waiting for its bars to load: start time, or null for everything. */
     const pendingRange = useRef<{ from: number | null } | undefined>(undefined);
+    /** Filling the window when the browser has no full screen. */
+    const [filled, setFilled] = useState(false);
+    const [nativeFull, setNativeFull] = useState(false);
+    useEffect(() => {
+        const sync = () => setNativeFull(!!rootRef.current && document.fullscreenElement === rootRef.current);
+        document.addEventListener('fullscreenchange', sync);
+        return () => document.removeEventListener('fullscreenchange', sync);
+    }, []);
+    useEffect(() => {
+        if (!filled) return;
+        const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && setFilled(false);
+        const before = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.body.style.overflow = before;
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [filled]);
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
@@ -982,11 +1001,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
+    // Full screen: the browser's own where it exists; on iPhone (no full screen for page elements) the
+    // chart fills the window instead.
     const fullscreen = () => {
         const el = rootRef.current;
         if (!el) return;
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else void el.requestFullscreen?.();
+        if (document.fullscreenElement) return void document.exitFullscreen();
+        if (filled) return setFilled(false);
+        if (typeof el.requestFullscreen === 'function') el.requestFullscreen().catch(() => setFilled(true));
+        else setFilled(true);
     };
     const lastPrice = () => {
         const last = parts.current?.price.lastPoint();
@@ -1095,7 +1118,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     return (
         <div
             ref={rootRef}
-            className={`fmc ${props.className ?? ''}`}
+            className={`fmc${filled ? ' fmc-fill' : ''} ${props.className ?? ''}`}
             style={{ ...(themeVars(t) as CSSProperties), height: props.height ?? '100%', ...props.style }}
         >
             {toolbar && (
@@ -1147,7 +1170,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />
                     <IconButton icon="camera" title="Download picture" onClick={() => void download()} />
                     {props.onShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
-                    <IconButton icon="expand" title="Full screen" onClick={fullscreen} />
+                    <IconButton icon="expand" title={filled || nativeFull ? 'Exit full screen' : 'Full screen'} on={filled || nativeFull} onClick={fullscreen} />
                 </div>
             )}
             <div className="fmc-body">

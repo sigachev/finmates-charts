@@ -19,7 +19,7 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 
 ## Why Finmates Charts
 
-- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators (plus your own), 62 drawing tools, trade signals placed by hand, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen.
+- **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators (plus your own), 62 drawing tools, trade signals placed by hand, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen (on iPhone it fills the window).
 - **Crypto, stocks and anything with a price.** Exchange time zones for stocks (session VWAP resets on the exchange's day), 24/7 markets for crypto, and any custom series (funding rates, TVL, yields) in its own pane.
 - **Made for DeFi.** Liquidity-pool range bands you can drag, liquidity by price, LP event markers, an expected-move cone and option strikes. See [Crypto and DeFi](#crypto-and-defi).
 - **Light and dark.** Every color comes from one theme object, so the chart blends into your site.
@@ -340,6 +340,10 @@ Current Chrome, Edge, Firefox and Safari, on desktop and mobile. Uses Canvas 2D,
 - Indicators in a Web Worker for very long histories
 
 Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues).
+
+## Building with an AI assistant
+
+[AGENTS.md](AGENTS.md) is a short working map for coding agents (Claude Code, Cursor, Copilot and others): which package does what, the exact names of the API, how to add an indicator, a drawing tool or your own layer, and the rules of the repo. Point your assistant at it before asking it to build on Finmates Charts.
 
 ## Contributing
 

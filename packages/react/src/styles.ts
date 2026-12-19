@@ -33,6 +33,8 @@ export function themeVars(t: ChartTheme): Record<string, string> {
 export const CSS = `
 .fmc{position:relative;display:flex;flex-direction:column;background:var(--fmc-bg);color:var(--fmc-text);font:13px/1.35 var(--fmc-font);overflow:hidden;user-select:none;box-sizing:border-box}
 .fmc *{box-sizing:border-box}
+.fmc.fmc-fill{position:fixed;inset:0;z-index:2147483000;width:100%!important;height:100%!important;border-radius:0!important;margin:0!important}
+.fmc:fullscreen{border-radius:0!important}
 .fmc-top{display:flex;align-items:center;gap:2px;height:40px;padding:0 6px;border-bottom:1px solid var(--fmc-border);flex:none;overflow-x:auto;scrollbar-width:none}
 .fmc-top::-webkit-scrollbar{display:none}
 .fmc-top>*{flex-shrink:0}

@@ -1,0 +1,206 @@
+# Finmates Charts: guide for AI agents
+
+Read this before changing the library or building on it. It says what the library is, where things live, the exact names to use, and the rules. The [README](README.md) is the user-facing tour; this file is the working map.
+
+## What it is
+
+A financial chart library written from scratch in TypeScript: canvas engine, indicators, drawing tools, DeFi layers and a ready React component. No runtime dependencies, no code from other chart libraries. MIT.
+
+Time is always **Unix seconds (UTC)**. Prices are plain numbers. Everything a user can save is plain JSON.
+
+## Packages
+
+| Package | Folder | Use it for |
+|---|---|---|
+| `@finmates/charts-core` | `packages/core` | The engine: `mountChart`, panes, series, axes, datafeed, price lines, signals, marks, replay, sparkline drawing. No React. |
+| `@finmates/charts-indicators` | `packages/indicators` | 33 indicators, `IndicatorManager`, `registerIndicator`. |
+| `@finmates/charts-drawings` | `packages/drawings` | 62 drawing tools, `DrawingManager`. |
+| `@finmates/charts-crypto` | `packages/crypto` | LP range band, liquidity/volume profile, event marks, expected-move cone, option strikes, pool math. |
+| `@finmates/charts-react` | `packages/react` | `<FinmatesChart>` (full chart with toolbars), `<FinmatesMultiChart>`, `<Sparkline>`, save/restore. |
+| playground | `apps/playground` | Demo and the page the browser tests drive. |
+
+Dependencies point one way: react → drawings, indicators, crypto → core. Core must never import from the others.
+
+## Pick the right piece
+
+| You need | Use |
+|---|---|
+| A full trading chart in a React page | `<FinmatesChart datafeed symbol />` |
+| A tiny chart in a table row or card | `<Sparkline data={[...]} type="line|area|bars|candles" />` |
+| Several charts side by side | `<FinmatesMultiChart symbols layout="4" />` |
+| A chart without React | `mountChart(el)` + `DataController`, or `series.setPoints(bars)` yourself |
+| A horizontal line with a label (alert, order, position, any level) | `priceLines` prop / `PriceLines` class |
+| An entry + target + stop the user can drag | `signals` prop / `SignalLevels` class |
+| A dot or letter on a bar (trade, news) | datafeed `loadMarks`, or `EventMarks` from charts-crypto |
+| A Uniswap range on the chart | `RangeBand` (`mode: 'position'` fixed, `'plan'` draggable) |
+| Liquidity or volume by price | `PriceProfile` |
+| Anything else drawn on the chart | your own `PaneLayer` (see below) |
+
+## The datafeed: the only way data gets in
+
+```ts
+import type { Datafeed } from '@finmates/charts-core';
+
+const datafeed: Datafeed = {
+    // name, precision, which bar lengths you can serve, exchange time zone
+    lookupSymbol: async (symbol) => ({ symbol, name: 'Bitcoin', resolutions: ['1m', '1h', '1d'], timezone: 'UTC', type: 'crypto' }),
+    // bars with time < to, oldest first, at most `limit`; noMore = there is nothing older
+    loadBars: async (symbol, resolution, to, limit) => ({ bars, noMore }),
+    // optional: live bars; return an unsubscribe function
+    watchBars: (symbol, resolution, onBar) => () => {},
+    findSymbols: async (query) => [],           // optional: enables symbol search and compare
+    loadMarks: async (symbol, from, to) => [],  // optional: { time, kind: 'buy'|'sell'|'news'|'alert'|'info', text }
+};
+```
+
+- A `Bar` is `{ time, open, high, low, close, volume? }`.
+- Resolutions are a number and a unit: `1m 5m 15m 30m 1h 4h 1d 1w 1mo`. Any other length (`2h`, `45m`, `3d`) is built from the ones in `resolutions`. Older spellings (`'60'`, `'1D'`) are read through `normalizeResolution`.
+- `loadBars` is called again with an earlier `to` when the user scrolls left.
+
+## The React component
+
+```tsx
+import { FinmatesChart, type ChartState } from '@finmates/charts-react';
+
+<FinmatesChart
+    datafeed={datafeed}
+    symbol="BTC"
+    interval="1h"
+    theme="dark"                               // or "light"; themeOverrides={{ background, up, down, accent, fontFamily }}
+    initialState={saved}                       // from onStateChange; any older version loads
+    onStateChange={(s: ChartState) => save(s)} // debounced
+    priceLines={lines}   onPriceLineMove={...} onPriceLineCancel={...} onCreateAlert={(price, symbol) => ...}
+    signals={signals}    onCreateSignal={...}  onSignalChange={...}    onSignalCancel={...}
+    onShare={({ picture, state }) => ...}
+    onMount={({ chart, price, indicators, drawings }) => { /* attach layers; return a cleanup */ }}
+/>
+```
+
+Rules of the component:
+
+- **The app owns the data.** `priceLines` and `signals` are controlled lists: the chart reports a drag or a cancel, the app saves it and passes the new list back. Nothing is stored inside the chart.
+- Features appear when their callback is given: `onCreateAlert` → bell and "Add alert at…"; `onCreateSignal` → "New signal", the **+** on the price axis, Alt+S; `layoutStore` → saved layouts; `onShare` → share button; `datafeed.findSymbols` → search and compare.
+- `ChartState` = `{ version, symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings (per symbol), display }`. Always read saved states through `migrateChartState`.
+- The ref gives `chart`, `indicators`, `drawings`, `getState()`, `setState()`, `goTo(time)`, `screenshot()`.
+- Give the chart a height: it fills its parent (`height: 100%`), so the parent needs one.
+
+## The engine, without React
+
+```ts
+import { mountChart, DataController, PriceLines, SignalLevels, darkTheme } from '@finmates/charts-core';
+import { IndicatorManager } from '@finmates/charts-indicators';
+import { DrawingManager } from '@finmates/charts-drawings';
+
+const chart = mountChart(el, { theme: darkTheme });
+const price = chart.mainPane.newSeries('candles');
+chart.setMainSeries(price);                       // its bars define the time axis
+new DataController(chart, price, datafeed).load('BTC', '1h');
+// or feed it yourself: price.setPoints(bars); price.pushPoint(bar) for live ticks
+
+const indicators = new IndicatorManager(chart, price);
+indicators.add('rsi', { length: 14 });
+const drawings = new DrawingManager(chart);
+drawings.setTool('trendLine');                    // the next clicks place it
+drawings.add('horizontalLine', [{ time, price: 40000 }]);
+chart.destroy();
+```
+
+Names you will need (these are ours; don't guess names from other libraries):
+
+| Thing | Names |
+|---|---|
+| Chart | `mountChart`, `chart.configure(settings)`, `chart.mainPane`, `chart.panes`, `chart.newPane()`, `chart.dropPane()`, `chart.movePane()`, `chart.collapsePane()`, `chart.maximizePane()`, `chart.on(event, fn)`, `chart.invalidate()`, `chart.snapshot()`, `chart.timeToX(time)` |
+| Series | `pane.newSeries(kind, settings)`, `series.setPoints`, `series.pushPoint`, `series.replaceFrom(time, points)`, `series.configure`, `series.setType`, `series.getData()` |
+| Axes | `chart.timeAxis` (`showLatest`, `showAll`, `showIndices`, `barWindow`, `indexOfTime`, `timeOfIndex`, `pxPerBar`), `pane.priceAxis` (`priceToY`, `yToPrice`, `format`, `autoFit`, `invert`, `mode`) |
+| Events | `hover`, `viewChange`, `needHistory`, `click`, `contextMenu`, `priceAction`, `layoutChange`, `seriesData` |
+| Series kinds | `candles hollowCandles bars heikinAshi volumeCandles line lineMarkers stepLine area hlcArea baseline columns highLow dots histogram renko lineBreak kagi pointFigure range` |
+| Scale modes | `normal log percent indexed` |
+
+## Drawing your own layer
+
+A `PaneLayer` is how anything gets drawn on a pane. Bands, marks, signals and drawings are all layers.
+
+```ts
+const layer: PaneLayer = {
+    depth: 'under',                 // under the candles; default is over
+    draw(v) {                       // redrawn when data or view changes
+        const y = v.ps.priceToY(40000);
+        v.ctx.fillStyle = v.theme.accent;
+        v.ctx.fillRect(0, y, v.width, 1);
+    },
+    drawOverlay(v) {},              // redrawn on every pointer move: hover and drag feedback only
+    axisLabels: () => [{ price: 40000, background: '#2688eb' }],
+    autoscaleRange: () => ({ min: 39000, max: 41000 }),   // keep it in view when the axis auto-fits
+};
+chart.mainPane.addLayer(layer);     // removeLayer(layer) to take it off
+```
+
+Pointer and keyboard go through `chart.addInteractionHandler({ pointerDown, pointerMove, pointerUp, cursor, doubleClick, keyDown })`. Return `true` from `pointerDown` to take the drag (the chart then won't scroll). A `ChartPointer` has `x, y, pane, time, price`.
+
+`packages/core/src/priceLines.ts` and `signals.ts` are the two best examples to copy the shape from: a layer plus an interaction handler, with the app notified through callbacks.
+
+## Adding things
+
+**An indicator.** In an app: `registerIndicator(def)`. In the library: add a definition to `packages/indicators/src/catalog.ts`.
+
+```ts
+registerIndicator({
+    id: 'midpoint', name: 'Midpoint', shortName: 'MID', category: 'Other',
+    overlay: true,                                   // false = its own pane
+    inputs: [{ id: 'length', label: 'Length', type: 'int', default: 20, min: 1, lookback: true }],
+    plots: [{ id: 'mid', title: 'Mid', kind: 'line', color: '#ff9800' }],
+    compute: (bars, inputs) => ({ mid: bars.map((b) => (b.high + b.low) / 2) }),   // one value per bar, NaN where none yet
+});
+```
+
+Mark inputs that are a number of bars with `lookback: true`: live updates recompute only a window of recent bars sized from them. A running total from the first bar (like OBV) needs `cumulative: true`. `live.test.ts` checks every indicator's live result against a full recompute.
+
+**A drawing tool.** Add a `ToolDef` in `packages/drawings/src/moreTools.ts` (use `shapeTool`: you describe lines, paths, circles, fills and texts once, and drawing and hit-testing both come from that) and an icon with the same key in `packages/react/src/icons.tsx`. `points` is the number of clicks (`0` = freehand, `Infinity` = any number, ended by a double-click). Tools that need prices use `c.bars(from, to)`. The catalog test draws and hit-tests every tool automatically.
+
+**A chart type.** A transform in `packages/core/src/transforms.ts` if it reshapes bars (Renko, Kagi), a renderer in `renderers.ts`, the kind in `SeriesKind`, a row in `CHART_TYPES` (`FinmatesChart.tsx`), an icon, and the name in `TYPES` in `packages/react/src/state.ts`.
+
+**A toolbar button, menu or dialog.** `packages/react/src/FinmatesChart.tsx`. Use `IconButton`, `MenuItem`, `Popover`, `Modal` from `ui.tsx` and the `fmc-*` classes in `styles.ts`.
+
+**A new saved setting.** Add it to `ChartState` (optional field), read it in `migrateChartState`, and bump `CHART_STATE_VERSION` only when an old state can no longer be read as is.
+
+## Rules
+
+1. **No copied code.** Nothing from TradingView, Lightweight Charts, KLineChart or any other chart library, whatever the license. Knowing what a feature does is fine; write it yourself. `npm run check:originality` fails the build on long shared runs.
+2. **Our own names.** Don't name methods, options or events after another library's API. If a new name would match one, choose different words.
+3. **No runtime dependencies** in the packages (React is a peer of the react package only).
+4. **Every colour comes from the theme.** `v.theme` in layers, `var(--fmc-*)` in React. Check light and dark. Green and red mean up and down only.
+5. **Draw only what is on screen** and keep pointer-move work on the overlay (`drawOverlay`, `chart.invalidateOverlay()`). Live ticks must stay around 10 ms at 100,000 bars; a browser test checks it.
+6. **Never show a made-up number.** Missing data is left out or shown as a dash, not as zero.
+7. **Published types must work with TypeScript 4.9** (`npm run check:ts49`): no `const` type parameters, no `satisfies` in exported types, no `NoInfer`.
+8. **Tests with the change.** Pure logic in Vitest next to the file; anything a user clicks in `e2e/chart.spec.ts`.
+9. **Everything is free.** No paid tiers or feature gates in the library.
+10. Plain words in the UI, sentence case, buttons say what happens.
+
+## Commands
+
+```bash
+npm install
+npm run dev              # playground at http://127.0.0.1:5173
+npm run typecheck
+npm test                 # Vitest: engine, indicators (checked against pandas), drawings, signals, DeFi math
+npm run build
+npm run check:ts49       # the built types from a TypeScript 4.9 project
+npm run check:originality
+npm run e2e              # Playwright against the playground (CHROME_PATH=/path/to/chrome to use an installed browser)
+```
+
+Playground pages: `/?fresh` (ignore the saved state), `?theme=light`, `?signals` (sample signals), `?demo=lp` (liquidity pool), `?demo=multi`. In the browser console `fm` is `{ chart, price, indicators, drawings }`, `priceLines` and `signals` are the app's lists.
+
+A change is done when typecheck, tests, build, both checks and the browser tests pass, and it has been looked at in light and dark at 1280 px and 390 px.
+
+## Things that catch people out
+
+- Times are seconds, not milliseconds.
+- `loadBars` returns bars oldest first, and only bars with `time < to`.
+- The first series added to a chart (or the one given to `setMainSeries`) defines the time axis. Other series are aligned to its bars.
+- Renko, line break, Kagi, point & figure and range charts don't have one bar per time step. Use `series.getDisplayData()` for what is drawn and `series.getData()` for the real bars.
+- `priceLines` and `signals` are controlled: if a drag "snaps back", the app didn't pass the updated list.
+- Drawings are stored as time and price, per symbol. A drawing's `points` are anchors, not pixels.
+- The left drawing toolbar is hidden under 640 px; anything a phone user needs must also be reachable from the top toolbar.
+- On iPhone there is no real full screen for page elements; the chart fills the window instead.
+- `apps/playground` resolves the packages from source, so a change shows without a build. Apps outside this repo use the built `dist`.

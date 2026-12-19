@@ -383,6 +383,27 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
+    test('full screen: the browser\'s own, or filling the window where there is none (iPhone)', async ({ page }) => {
+        const errors = await open(page);
+        const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());
+        const isFull = () => page.evaluate(() => !!document.fullscreenElement || !!document.querySelector('.fmc-fill'));
+        await page.getByRole('button', { name: 'Full screen' }).click();
+        // Headless browsers may refuse real full screen; then the chart fills the window, which is also fine.
+        await expect.poll(isFull).toBe(true);
+        await page.getByRole('button', { name: 'Exit full screen' }).click();
+        await expect.poll(isFull).toBe(false);
+        // No full screen in this browser: the chart covers the window, Esc brings it back.
+        await page.evaluate(() => ((Element.prototype as any).requestFullscreen = undefined));
+        const before = await size();
+        await page.getByRole('button', { name: 'Full screen' }).click();
+        await expect.poll(async () => (await size()).height).toBe(800);
+        expect((await size()).width).toBe(1280);
+        await expect(page.getByRole('button', { name: 'Exit full screen' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect.poll(async () => (await size()).height).toBe(before.height);
+        expect(errors).toEqual([]);
+    });
+
     test('panes can be collapsed and maximized; objects list hides and deletes', async ({ page }) => {
         const errors = await open(page);
         const heights = () => page.evaluate(() => (window as any).fm.chart.panes.map((p: any) => Math.round(p.height)));
