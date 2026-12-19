@@ -407,6 +407,7 @@ function ContextMenu({
     indicator,
     canAlert,
     canSignal,
+    marketSignal,
     close,
     actions,
 }: {
@@ -416,6 +417,7 @@ function ContextMenu({
     indicator?: IndicatorInstance;
     canAlert: boolean;
     canSignal: boolean;
+    marketSignal?: boolean;
     close: () => void;
     actions: ContextActions;
 }) {
@@ -448,7 +450,7 @@ function ContextMenu({
                     <div className="fmc-hsep" />
                 </>
             )}
-            {canSignal && <MenuItem icon={Icons.signal} label={`New signal at ${fmt(at.price)}`} hint="Alt+S" onClick={run(() => actions.signal(at.price))} />}
+            {canSignal && <MenuItem icon={Icons.signal} label={marketSignal ? 'New signal at the price now' : `New signal at ${fmt(at.price)}`} hint="Alt+S" onClick={run(() => actions.signal(at.price))} />}
             {canAlert && <MenuItem icon={Icons.bell} label={`Add alert at ${fmt(at.price)}`} onClick={run(() => actions.alert(at.price))} />}
             <MenuItem icon={Icons.horizontalLine} label={`Horizontal line at ${fmt(at.price)}`} onClick={run(() => actions.horizontalLine(at.price, at.time))} />
             <MenuItem icon={Icons.copy} label={`Copy price ${fmt(at.price)}`} onClick={run(() => actions.copyPrice(at.price))} />
@@ -1447,6 +1449,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             indicator={menu.at.indicatorUid ? im?.get(menu.at.indicatorUid) : undefined}
                             canAlert={!!props.onCreateAlert && menu.at.paneIndex === 0}
                             canSignal={canSignal && menu.at.paneIndex === 0}
+                            marketSignal={props.signalEntry === 'market'}
                             close={() => setMenu(null)}
                             actions={{
                                 alert: (price) => props.onCreateAlert?.(price, status?.symbol?.symbol ?? symbol),
