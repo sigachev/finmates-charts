@@ -539,6 +539,23 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
+    test('a narrow advanced toolbar keeps Simple and the expand button in reach', async ({ page }) => {
+        await page.setViewportSize({ width: 820, height: 700 });
+        const errors = await open(page, '?fresh&view=advanced');
+        const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        const edge = await bar.evaluate((el) => el.getBoundingClientRect().right);
+        for (const name of ['Simple', 'Open the chart large']) {
+            const box = (await bar.getByRole('button', { name }).boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(edge + 0.5);
+        }
+        // Fewer bar lengths are spelled out; the rest are in the list next to them.
+        await expect(bar.getByRole('button', { name: '1m', exact: true })).toBeVisible();
+        await expect(bar.getByRole('button', { name: '1W', exact: true })).toHaveCount(0);
+        await bar.getByRole('button', { name: 'More intervals' }).click();
+        await expect(page.locator('.fmc-pop').getByText('1W', { exact: true })).toBeVisible();
+        expect(errors).toEqual([]);
+    });
+
     test('expand: the chart fills the window in the view it was in, Esc closes it', async ({ page }) => {
         const errors = await open(page, '?fresh&view=simple');
         const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());

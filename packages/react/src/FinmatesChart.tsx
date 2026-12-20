@@ -590,6 +590,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const pendingRange = useRef<{ from: number | null; to?: number } | undefined>(undefined);
     const simple = (props.mode ?? 'advanced') === 'simple';
     const on = (f: ChartFeature) => featureOn(props.features, f);
+    const [barWidth, setBarWidth] = useState(1200);
+    useEffect(() => {
+        const el = rootRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(() => setBarWidth(el.clientWidth));
+        ro.observe(el);
+        setBarWidth(el.clientWidth);
+        return () => ro.disconnect();
+    }, []);
     const featuresRef = useRef(props.features);
     featuresRef.current = props.features;
     const drawTools = drawingToolbar && on('drawingTools');
@@ -1254,7 +1263,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const im = parts.current?.indicators;
     const allIntervals = [...intervals, ...customIntervals.filter((r) => !intervals.includes(r))];
     const sets = props.indicatorSetStore ?? defaultSets;
-    const quick = intervals.slice(0, 7);
+    // Fewer bar lengths on the toolbar when the chart is narrow; the list next to them has all of them.
+    const quick = intervals.slice(0, barWidth >= 1000 ? 7 : barWidth >= 760 ? 5 : 3);
     const typeDef = CHART_TYPES.find((c) => c.type === chartType)!;
     const canShare = !!props.onShare && on('share');
     const canSwitchView = !!props.onModeChange && on('viewSwitch');
@@ -1293,12 +1303,14 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     {canSignal && <IconButton icon="signal" title="New signal" on={!!draft} onClick={() => (draft ? setDraft(null) : startSignal())} />}
                     {canAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
                     {canShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
-                    {canSwitchView && (
-                        <button type="button" className={`fmc-btn fmc-outline${filled ? '' : ' fmc-hide-sm'}`} title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
-                            Advanced
-                        </button>
-                    )}
-                    {expandButtons}
+                    <span className="fmc-pin">
+                        {canSwitchView && (
+                            <button type="button" className={`fmc-btn fmc-outline${filled ? '' : ' fmc-hide-sm'}`} title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
+                                Advanced
+                            </button>
+                        )}
+                        {expandButtons}
+                    </span>
                 </div>
             )}
             {toolbar && !simple && (
@@ -1366,12 +1378,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     {on('settings') && <IconButton icon="gear" title="Settings" onClick={(e) => openMenu('settings', e)} />}
                     {on('picture') && <IconButton icon="camera" title="Download picture" onClick={() => void download()} />}
                     {canShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
-                    {canSwitchView && (
-                        <button type="button" className="fmc-btn fmc-outline" title="Back to the simple chart" onClick={() => props.onModeChange?.('simple')}>
-                            Simple
-                        </button>
-                    )}
-                    {expandButtons}
+                    {/* Stays at the right edge when the toolbar is wider than the chart and scrolls. */}
+                    <span className="fmc-pin">
+                        {canSwitchView && (
+                            <button type="button" className="fmc-btn fmc-outline" title="Back to the simple chart" onClick={() => props.onModeChange?.('simple')}>
+                                Simple
+                            </button>
+                        )}
+                        {expandButtons}
+                    </span>
                 </div>
             )}
             <div className="fmc-body">

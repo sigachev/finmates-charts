@@ -56,6 +56,8 @@ export const CSS = `
 .fmc-hsep{height:1px;background:var(--fmc-border);margin:4px 2px}
 .fmc-sym{font-weight:600}
 .fmc-grow{flex:1}
+.fmc-pin{position:sticky;right:-6px;display:flex;align-items:center;gap:2px;height:100%;margin-right:-6px;padding:0 6px 0 4px;background:var(--fmc-bg)}
+.fmc-pin:empty{display:none}
 .fmc-legend{position:absolute;left:8px;z-index:2;display:flex;flex-direction:column;gap:2px;pointer-events:none;max-width:calc(100% - 90px)}
 .fmc-lrow{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;min-height:20px;font-size:12px;pointer-events:auto;width:max-content;max-width:100%;padding:0 4px;border-radius:4px}
 .fmc-lrow:hover{background:var(--fmc-hover)}
