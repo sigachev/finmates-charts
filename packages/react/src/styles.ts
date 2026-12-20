@@ -52,6 +52,7 @@ export const CSS = `
 .fmc-btn:disabled{opacity:.4;cursor:default;background:transparent}
 .fmc-btn svg{width:18px;height:18px;flex:none}
 .fmc-sep{width:1px;height:20px;background:var(--fmc-border);margin:0 4px;flex:none}
+.fmc-sep+.fmc-sep,.fmc-top>.fmc-sep:first-child,.fmc-sep+.fmc-grow+.fmc-sep{display:none}
 .fmc-hsep{height:1px;background:var(--fmc-border);margin:4px 2px}
 .fmc-sym{font-weight:600}
 .fmc-grow{flex:1}

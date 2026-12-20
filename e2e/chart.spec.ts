@@ -448,7 +448,9 @@ test.describe('more tools and settings', () => {
 
         // Line and candles.
         await bar.getByRole('button', { name: 'Line' }).click();
-        expect(await page.evaluate(() => (window as any).fm.price.type)).toBe('area');
+        // The line is green above the first price on screen and red below it.
+        expect(await page.evaluate(() => (window as any).fm.price.type)).toBe('baseline');
+        expect(await page.evaluate(() => Number.isNaN((window as any).fm.price.options.basePrice))).toBe(true);
         await bar.getByRole('button', { name: 'Candles' }).click();
         expect(await page.evaluate(() => (window as any).fm.price.type)).toBe('candles');
 
@@ -463,6 +465,42 @@ test.describe('more tools and settings', () => {
         await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
         // What was added in Advanced stays on the chart.
         await expect(page.locator('.fmc-legend', { hasText: 'RSI' })).toBeVisible();
+        expect(errors).toEqual([]);
+    });
+
+    test('features: an app hides the parts it does not want, in both views', async ({ page }) => {
+        const errors = await open(page, '?fresh&view=advanced&off=themeSwitch,replay,indicatorSets,symbolSearch,scaleSwitches,drawingTools,contextMenu');
+        const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        for (const name of ['Switch theme', 'Bar replay', 'Indicator sets', 'Change symbol', 'Undo (Ctrl+Z)'])
+            await expect(bar.getByRole('button', { name })).toHaveCount(0);
+        // What was not turned off is still there.
+        for (const name of ['Indicators', 'Settings', 'Go to date', 'Download picture']) await expect(bar.getByRole('button', { name })).toBeVisible();
+        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
+        const bottom = page.getByRole('toolbar', { name: 'Date range and price scale' });
+        await expect(bottom.getByRole('button', { name: '1M', exact: true })).toBeVisible();
+        await expect(bottom.getByRole('button', { name: 'log' })).toHaveCount(0);
+        // No two dividers in a row, and none at the start.
+        const dividers = await bar.evaluate((el) => {
+            const shown = [...el.children].filter((c) => getComputedStyle(c).display !== 'none');
+            return { first: shown[0].className, doubles: shown.filter((c, i) => c.className === 'fmc-sep' && shown[i - 1]?.className === 'fmc-sep').length };
+        });
+        expect(dividers.first).not.toBe('fmc-sep');
+        expect(dividers.doubles).toBe(0);
+        // No right-click menu, and Alt+T doesn't pick up a drawing tool.
+        const plot = page.locator('.fmc-plot');
+        await plot.click({ button: 'right', position: { x: 300, y: 200 } });
+        await expect(page.locator('.fmc-pop')).toHaveCount(0);
+        await plot.hover({ position: { x: 300, y: 200 } });
+        await page.keyboard.press('Alt+KeyT');
+        expect(await page.evaluate(() => (window as any).fm.drawings.tool ?? null)).toBeNull();
+
+        // Simple view: ranges and chart type can go too.
+        await open(page, '?fresh&view=simple&off=dateRanges,chartTypes,expand,viewSwitch');
+        const simple = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        await expect(simple.getByRole('button', { name: '1M', exact: true })).toHaveCount(0);
+        await expect(simple.getByRole('button', { name: 'Candles' })).toHaveCount(0);
+        await expect(simple.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
+        await expect(simple.getByRole('button', { name: 'Open the chart large' })).toHaveCount(0);
         expect(errors).toEqual([]);
     });
 

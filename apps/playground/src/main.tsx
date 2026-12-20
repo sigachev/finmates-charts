@@ -92,6 +92,8 @@ function App() {
                     onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                    // ?off=themeSwitch,replay hides those parts.
+                    features={Object.fromEntries((params.get('off') ?? '').split(',').filter(Boolean).map((f) => [f, false]))}
                     {...(params.has('view')
                         ? {
                               mode,

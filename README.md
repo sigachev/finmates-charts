@@ -160,6 +160,34 @@ const [large, setLarge] = useState(false);
 
 Filling the window works the same on desktop and phones; real full screen is a second button inside the large view where the browser has it.
 
+In the simple view the line is green where the price is above the first price on screen and red where it is below, so the colour answers "up or down since the period started" at a glance.
+
+### Show only what you need
+
+Every part of the chart can be turned off on its own, in both views. Everything is shown unless you say otherwise:
+
+```tsx
+<FinmatesChart
+    datafeed={datafeed}
+    symbol="BTC"
+    features={{ themeSwitch: false, replay: false, indicatorSets: false, symbolSearch: false }}
+/>
+```
+
+| Part | What it covers |
+|---|---|
+| `symbolSearch` `intervals` `chartTypes` `compare` | The symbol button, bar lengths, chart type menu, comparing symbols |
+| `indicators` `indicatorSets` | The Indicators button and dialog; named sets of indicators |
+| `drawingTools` `undoRedo` `objects` | The drawing toolbar and its shortcuts; undo and redo; the list of objects |
+| `goToDate` `replay` `layouts` | Calendar, bar replay, saved layouts |
+| `signals` `alerts` `share` | Their toolbar buttons, right-click items and shortcuts |
+| `themeSwitch` `settings` `picture` | Light / dark button, the gear menu, download a picture |
+| `viewSwitch` `expand` | The Simple / Advanced button; the large view and full screen |
+| `dateRanges` `scaleSwitches` | The 1D 1M 1Y… buttons; the %, log and auto buttons |
+| `legend` `contextMenu` | The rows at the top left of the chart; the right-click menu |
+
+`CHART_FEATURES` is the same list as data (id, label, what it covers), for a settings screen of your own.
+
 ### Plain time charts
 
 For a value over time without toolbars (portfolio value, profit per month, pool history, a price inside an article):
