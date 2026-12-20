@@ -27,16 +27,21 @@ Dependencies point one way: react → drawings, indicators, crypto → core. Cor
 | You need | Use |
 |---|---|
 | A full trading chart in a React page | `<FinmatesChart datafeed symbol />` |
+| The same chart for casual visitors | `mode="simple"` (+ `onModeChange` for the Advanced button, `expanded` for the large view) |
+| A chart without some of its buttons | `features={{ themeSwitch: false, replay: false }}` |
+| Someone else's chart, to look at only | `initialState` + `initialView` + `features={{ drawingTools: false, indicators: false }}` |
 | A value over time without toolbars (portfolio value, profit per month, a chart in an article) | `<TimeChart series={[{ id, type, data }]} format marks lines onHover />` |
 | A tiny chart in a table row or card | `<Sparkline data={[...]} type="line|area|bars|candles" />` |
 | Several charts side by side | `<FinmatesMultiChart symbols layout="4" />` |
 | A chart without React | `mountChart(el)` + `DataController`, or `series.setPoints(bars)` yourself |
 | A horizontal line with a label (alert, order, position, any level) | `priceLines` prop / `PriceLines` class |
 | An entry + target + stop the user can drag | `signals` prop / `SignalLevels` class |
-| A dot or letter on a bar (trade, news) | datafeed `loadMarks`, or `EventMarks` from charts-crypto |
+| A dot, letter or arrow on a bar (trade, deposit, news) | `<TimeChart marks>`, datafeed `loadMarks` on the big chart, or `EventMarks` from charts-crypto. A mark is `{ time, kind, shape?: 'dot'|'up'|'down', below?, color?, caption?, text?, price? }` |
+| Green above a level, red below | series type `baseline` (`basePrice`; without it, the first value on screen) |
 | A Uniswap range on the chart | `RangeBand` (`mode: 'position'` fixed, `'plan'` draggable) |
 | Liquidity or volume by price | `PriceProfile` |
 | Anything else drawn on the chart | your own `PaneLayer` (see below) |
+| An AI agent that needs to know what the library has | the MCP server in `packages/mcp` (see below) |
 
 ## The datafeed: the only way data gets in
 
@@ -73,7 +78,9 @@ import { FinmatesChart, type ChartState } from '@finmates/charts-react';
     onStateChange={(s: ChartState) => save(s)} // debounced
     priceLines={lines}   onPriceLineMove={...} onPriceLineCancel={...} onCreateAlert={(price, symbol) => ...}
     signals={signals}    onCreateSignal={...}  onSignalChange={...}    onSignalCancel={...}
-    onShare={({ picture, state }) => ...}
+    onShare={({ picture, state, view }) => ...} // view = { from, to } on screen, Unix seconds
+    mode="simple" onModeChange={setMode}       // short toolbar; "advanced" (default) shows everything
+    features={{ themeSwitch: false }}          // hide single parts
     onMount={({ chart, price, indicators, drawings }) => { /* attach layers; return a cleanup */ }}
 />
 ```
@@ -81,9 +88,11 @@ import { FinmatesChart, type ChartState } from '@finmates/charts-react';
 Rules of the component:
 
 - **The app owns the data.** `priceLines` and `signals` are controlled lists: the chart reports a drag or a cancel, the app saves it and passes the new list back. Nothing is stored inside the chart.
-- Features appear when their callback is given: `onCreateAlert` → bell and "Add alert at…"; `onCreateSignal` → "New signal", the **+** on the price axis, Alt+S; `layoutStore` → saved layouts; `onShare` → share button; `datafeed.findSymbols` → search and compare.
-- `ChartState` = `{ version, symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings (per symbol), display }`. Always read saved states through `migrateChartState`.
-- The ref gives `chart`, `indicators`, `drawings`, `getState()`, `setState()`, `goTo(time)`, `screenshot()`.
+- Features appear when their callback is given: `onCreateAlert` → bell and "Add alert at…"; `onCreateSignal` → "New signal", the **+** on the price axis, Alt+S; `layoutStore` → saved layouts; `onShare` → share button; `onThemeToggle` → theme button; `onModeChange` → Simple / Advanced button; `datafeed.findSymbols` → search and compare. `features` can still turn each of them off.
+- `ChartState` = `{ version, symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings (per symbol), display }`. Always read saved states through `migrateChartState`. Indicators, interval and chart type are one setup for every symbol; only drawings are per symbol.
+- The ref gives `chart`, `indicators`, `drawings`, `getState()`, `setState()`, `getView()`, `goTo(time)`, `screenshot()`.
+- An indicator is removed from its legend row (hide, settings, remove) or from the "On the chart" list in the Indicators dialog.
+- The toolbar adapts to the chart's width: fewer bar lengths are spelled out when it is narrow, and the Simple / Advanced and expand buttons stay pinned at the right (`.fmc-pin`). Put a new toolbar button before the pin, not after it.
 - `mode="simple"` shows a short toolbar (ranges 1D 1W 1M 1Y All, candles or line, and the signal, alert and share buttons you gave callbacks for) and hides the drawing toolbar, indicators menu and scale row; `mode="advanced"` (default) shows everything. Both are the same chart, so nothing reloads and drawings and indicators stay on screen. Give `onModeChange` to get the Advanced / Simple button, and keep `mode` in your app. `defaultRange="1M"` opens a fresh chart on that range.
 - `expanded` + `onExpandedChange`: the chart fills the browser window when your app says so (the expand button asks; Esc and the close button ask to leave). Real full screen is then a second button inside. `expandedHeader` is shown above the toolbar while expanded. Without these props the expand button goes to real full screen as before.
 - `initialView={{ from, to }}` (Unix seconds) opens on that stretch of time, loading older history when needed. `onShare` reports `{ picture, state, view }` and the ref has `getView()`. The view is not part of `ChartState`: a returning user gets the newest bars, a shared chart gets what its author saw.
@@ -119,8 +128,10 @@ Names you will need (these are ours; don't guess names from other libraries):
 | Thing | Names |
 |---|---|
 | Chart | `mountChart`, `chart.configure(settings)`, `chart.mainPane`, `chart.panes`, `chart.newPane()`, `chart.dropPane()`, `chart.movePane()`, `chart.collapsePane()`, `chart.maximizePane()`, `chart.on(event, fn)`, `chart.invalidate()`, `chart.snapshot()`, `chart.timeToX(time)` |
+| Indicators | `indicators.add(type, inputs)`, `update(uid, { inputs, styles, visible })`, `remove(uid)`, `list()`, `get(uid)`, `clear()`, `toJSON()`, `load(states)` |
+| Drawings | `drawings.setTool(type)`, `add(type, points, style)`, `update(id, patch)`, `remove(id)`, `clone(id)`, `select(id)`, `list`, `selected`, `deleteAll()`, `setAllLocked()`, `setAllVisible()`, `undo()`, `redo()`, `toJSON()`, `load(drawings)`, `viewOnly` |
 | Series | `pane.newSeries(kind, settings)`, `series.setPoints`, `series.pushPoint`, `series.replaceFrom(time, points)`, `series.configure`, `series.setType`, `series.getData()` |
-| Axes | `chart.timeAxis` (`showLatest`, `showAll`, `showIndices`, `barWindow`, `indexOfTime`, `timeOfIndex`, `pxPerBar`), `pane.priceAxis` (`priceToY`, `yToPrice`, `format`, `autoFit`, `invert`, `mode`) |
+| Axes | `chart.timeAxis` (`showLatest`, `showAll`, `showIndices`, `barWindow`, `indexWindow`, `indexOfTime`, `timeOfIndex`, `pxPerBar`), `pane.priceAxis` (`priceToY`, `yToPrice`, `format`, `autoFit`, `invert`, `mode`) |
 | Events | `hover`, `viewChange`, `needHistory`, `click`, `contextMenu`, `priceAction`, `layoutChange`, `seriesData` |
 | Series kinds | `candles hollowCandles bars heikinAshi volumeCandles line lineMarkers stepLine area hlcArea baseline columns highLow dots histogram renko lineBreak kagi pointFigure range` |
 | Scale modes | `normal log percent indexed` |
@@ -166,11 +177,21 @@ Mark inputs that are a number of bars with `lookback: true`: live updates recomp
 
 **A drawing tool.** Add a `ToolDef` in `packages/drawings/src/moreTools.ts` (use `shapeTool`: you describe lines, paths, circles, fills and texts once, and drawing and hit-testing both come from that) and an icon with the same key in `packages/react/src/icons.tsx`. `points` is the number of clicks (`0` = freehand, `Infinity` = any number, ended by a double-click). Tools that need prices use `c.bars(from, to)`. The catalog test draws and hit-tests every tool automatically.
 
-**A chart type.** A transform in `packages/core/src/transforms.ts` if it reshapes bars (Renko, Kagi), a renderer in `renderers.ts`, the kind in `SeriesKind`, a row in `CHART_TYPES` (`FinmatesChart.tsx`), an icon, and the name in `TYPES` in `packages/react/src/state.ts`.
+**A chart type.** A transform in `packages/core/src/transforms.ts` if it reshapes bars (Renko, Kagi), a renderer in `renderers.ts`, the kind in `SeriesKind`, a row in `CHART_TYPES` (`packages/react/src/chartTypes.ts`), an icon, and the name in `TYPES` in `packages/react/src/state.ts`.
 
-**A toolbar button, menu or dialog.** `packages/react/src/FinmatesChart.tsx`. Use `IconButton`, `MenuItem`, `Popover`, `Modal` from `ui.tsx` and the `fmc-*` classes in `styles.ts`.
+**A toolbar button, menu or dialog.** `packages/react/src/FinmatesChart.tsx`. Use `IconButton`, `MenuItem`, `Popover`, `Modal` from `ui.tsx` and the `fmc-*` classes in `styles.ts`. Give it an entry in `CHART_FEATURES` (`features.ts`) and show it only when `on('itsName')`, together with its shortcut and right-click items, so apps can hide it. Decide whether it belongs in the simple toolbar too.
 
 **A new saved setting.** Add it to `ChartState` (optional field), read it in `migrateChartState`, and bump `CHART_STATE_VERSION` only when an old state can no longer be read as is.
+
+**After any of these,** run `npm run build:mcp`: the MCP server carries the catalogs and this file, and a test fails when it is out of date. A new way to use the library deserves an example in `packages/mcp/src/examples.ts`.
+
+## The MCP server
+
+`packages/mcp` tells AI agents what the library has. `src/catalog.ts` reads the indicator, drawing tool, chart type and feature lists from the source and splits this file at its `##` headings; `src/protocol.ts` is the protocol and the eight read-only tools (`list_indicators`, `get_indicator`, `list_drawing_tools`, `list_chart_types`, `list_features`, `get_guide`, `get_example`, `search`); `src/server.ts` is the stdio loop. `npm run build:mcp` writes `src/catalog.json` and the one-file `server.mjs`; both are committed so the server runs with `node packages/mcp/server.mjs` and nothing else.
+
+- It speaks the handshake-based MCP revisions over stdio and answers "method not found" to anything else, which newer clients treat as "fall back to the handshake".
+- Tools only read and take a few short strings. Keep it that way: no file access, no network, no arguments that name a user.
+- A new tool goes in `TOOLS` in `protocol.ts` with a closed input schema, and gets a test in `mcp.test.ts`.
 
 ## Rules
 
@@ -199,9 +220,9 @@ npm run check:originality
 npm run e2e              # Playwright against the playground (CHROME_PATH=/path/to/chrome to use an installed browser)
 ```
 
-Playground pages: `/?fresh` (ignore the saved state), `?theme=light`, `?signals` (sample signals), `?demo=lp` (liquidity pool), `?demo=multi`. In the browser console `fm` is `{ chart, price, indicators, drawings }`, `priceLines` and `signals` are the app's lists.
+Playground pages: `/?fresh` (ignore the saved state), `?theme=light`, `?view=simple` or `?view=advanced` (the app keeps the view and the large view), `?off=themeSwitch,replay` (hide parts), `?window=FROM,TO` (open on that stretch of time, Unix seconds), `?signals` (sample signals), `?demo=lp` (liquidity pool), `?demo=multi`, `?demo=time` (plain time charts). In the browser console `fm` is `{ chart, price, indicators, drawings }`, `priceLines` and `signals` are the app's lists.
 
-A change is done when typecheck, tests, build, both checks and the browser tests pass, and it has been looked at in light and dark at 1280 px and 390 px.
+A change is done when typecheck, tests, build, both checks and the browser tests pass, it has been looked at in light and dark at 1280 px and 390 px, and README.md and this file say what is now true.
 
 ## Things that catch people out
 
@@ -214,3 +235,9 @@ A change is done when typecheck, tests, build, both checks and the browser tests
 - The left drawing toolbar is hidden under 640 px; anything a phone user needs must also be reachable from the top toolbar.
 - On iPhone there is no real full screen for page elements; the chart fills the window instead.
 - `apps/playground` resolves the packages from source, so a change shows without a build. Apps outside this repo use the built `dist`.
+- An app that installs packed builds of the packages keeps serving the old code until its bundler cache is cleared (Vite: delete `node_modules/.vite`).
+- A part of the chart can be missing for two reasons: its callback wasn't given, or `features` turned it off. Check both.
+- `drawingTools: false` is more than a hidden toolbar: drawings on the chart become view-only. The simple view hides the drawing toolbar but leaves drawings editable.
+- Where the user is looking is not in `ChartState`. Use `getView()` / `initialView` for that.
+- A `baseline` series without `basePrice` changes colour as the user scrolls, because its base is the first value on screen.
+- `packages/mcp/server.mjs` and `src/catalog.json` are built files. Edit the sources and run `npm run build:mcp`; never edit them by hand.

@@ -3,7 +3,7 @@
 # Finmates Charts
 
 **Fast, good-looking financial charts for the web: candles, 33 indicators, drawing tools, and DeFi liquidity views.**<br>
-Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for everything.
+Written from scratch in TypeScript. No dependencies. About 95 KB gzipped for everything.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-2688eb.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6.svg)](https://www.typescriptlang.org/)
@@ -20,12 +20,14 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 ## Why Finmates Charts
 
 - **A full trading chart in one component.** 19 chart types including Renko, Kagi and point & figure, 33 indicators (plus your own), 62 drawing tools, trade signals placed by hand, symbol comparison, multi-chart layouts, alerts and order lines, bar replay, saved layouts, right-click menus, undo and redo, picture download, full screen (on iPhone it fills the window).
+- **Simple for visitors, complete for traders.** One prop switches between a short toolbar (date ranges, candles or line) and every tool, on the same chart. Any single part, from the theme button to the drawing tools, can be hidden.
 - **Crypto, stocks and anything with a price.** Exchange time zones for stocks (session VWAP resets on the exchange's day), 24/7 markets for crypto, and any custom series (funding rates, TVL, yields) in its own pane.
 - **Made for DeFi.** Liquidity-pool range bands you can drag, liquidity by price, LP event markers, an expected-move cone and option strikes. See [Crypto and DeFi](#crypto-and-defi).
 - **Light and dark.** Every color comes from one theme object, so the chart blends into your site.
 - **Fast.** Canvas rendering with a separate layer for the crosshair, so moving the mouse never redraws the candles. Only the bars on screen are drawn, and live ticks recompute only the newest bars. With 100,000 bars and five indicators a tick takes under 10 ms (`npm run e2e` checks it).
 - **Small and dependency-free.** Engine about 30 KB gzipped. Use only the parts you need.
-- **Saves and restores.** One JSON object holds the symbol, interval, indicators and drawings, ready to store per user.
+- **Saves, restores and shares.** One JSON object holds the symbol, interval, indicators and drawings, ready to store per user. Hand it to someone else with the time that was on screen and they see the same chart, view-only if you want.
+- **Ready for AI assistants.** [AGENTS.md](AGENTS.md) is a working map for coding agents, and a one-file [MCP server](packages/mcp) lets them look up indicators, drawing tools, settings and examples.
 
 ## Gallery
 
@@ -56,12 +58,12 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 
 | Package | What it does |
 |---|---|
-| `@finmates/charts-core` | The engine: panes, price and time scales, 19 chart types, crosshair, zoom and scroll, data loading, alert and order lines, datafeed marks, bar replay, sparklines. Works without React. |
-| `@finmates/charts-indicators` | 33 indicators and a manager that keeps them up to date as new bars arrive. |
+| `@finmates/charts-core` | The engine: panes, price and time scales, 19 chart types, crosshair, zoom and scroll, data loading, alert and order lines, trade signals, marks, bar replay, sparklines. Works without React. |
+| `@finmates/charts-indicators` | 33 indicators, your own through `registerIndicator`, and a manager that keeps them up to date as new bars arrive. |
 | `@finmates/charts-drawings` | 62 drawing tools with select, move, edit, magnet, settings, undo and redo. |
 | `@finmates/charts-crypto` | DeFi views: LP range band, liquidity and volume profiles, event markers, expected-move cone, option strikes, pool tick math. |
+| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>` (plain lines, areas and bars over time), `<Sparkline>`, the simple and advanced views, saved layouts. |
 | `@finmates/charts-mcp` | A small MCP server that tells AI coding agents what the library has: indicators, drawing tools, chart types, settings, guide and examples. |
-| `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>` (plain lines, areas and bars over time), `<Sparkline>` and saved layouts. |
 
 ## Quick start
 
@@ -141,6 +143,8 @@ The toolbars, menus and dialogs take their colors from the same theme.
 
 ### A simple view and a large view
 
+<p align="center"><img src="docs/images/simple-view.png" alt="The simple view: five date ranges, candles or line, alert, signal and share buttons, and a line that is green above the period's start and red below" width="900"></p>
+
 Not every visitor wants sixty drawing tools. `mode="simple"` shows a short toolbar: five date ranges, candles or a line, and the buttons you wired up (signal, alert, share). `mode="advanced"` shows everything. It is the same chart behind both, so switching reloads nothing and what was drawn stays on screen.
 
 ```tsx
@@ -165,15 +169,23 @@ In the simple view the line is green where the price is above the first price on
 
 ### Show someone the same chart
 
-`onShare` gives you a picture, the chart's state and the stretch of time on screen. Save the last two and hand them back to open the chart exactly as its author left it:
+`onShare` adds a share button and gives you a picture, the chart's state and the stretch of time on screen. Save the last two and hand them back to open the chart exactly as its author left it, with today's prices under their drawings and notes:
 
 ```tsx
 <FinmatesChart datafeed={datafeed} symbol="BTC" onShare={({ picture, state, view }) => save({ picture, state, view })} />
 
 // later, for the reader
-<FinmatesChart datafeed={datafeed} symbol={saved.state.symbol} initialState={saved.state} initialView={saved.view}
-    mode="simple" features={{ drawingTools: false }} />   // drawings are shown, the reader can't change them
+<FinmatesChart
+    datafeed={datafeed}
+    symbol={saved.state.symbol}
+    initialState={saved.state}
+    initialView={saved.view}          // { from, to } in Unix seconds; older history is loaded when needed
+    mode="simple"
+    features={{ drawingTools: false, indicators: false, viewSwitch: false, contextMenu: false }}
+/>
 ```
+
+With `drawingTools` off, the drawings on the chart can't be selected, moved or deleted; with `indicators` off, the legend shows values without buttons. The reader can still scroll, zoom and change the range.
 
 ### Show only what you need
 
@@ -199,7 +211,28 @@ Every part of the chart can be turned off on its own, in both views. Everything 
 | `dateRanges` `scaleSwitches` | The 1D 1M 1Y… buttons; the %, log and auto buttons |
 | `legend` `contextMenu` | The rows at the top left of the chart; the right-click menu |
 
-`CHART_FEATURES` is the same list as data (id, label, what it covers), for a settings screen of your own.
+`CHART_FEATURES` is the same list as data (id, label, what it covers), for a settings screen of your own. Turning a part off also turns off its keyboard shortcut and its right-click items. Parts that need a callback (`onCreateAlert`, `onCreateSignal`, `onShare`, `onThemeToggle`, `onModeChange`, `layoutStore`) only appear once you give it.
+
+### The props in one place
+
+| Prop | What it does |
+|---|---|
+| `datafeed`, `symbol`, `interval`, `intervals` | Where bars come from, what to show, and the bar lengths on the toolbar |
+| `theme`, `themeOverrides`, `onThemeToggle` | Light or dark, your own colours and font, a theme button |
+| `chartType`, `volume`, `timeZone`, `defaultIndicators` | How a fresh chart starts |
+| `initialState`, `onStateChange` | Restore and save everything the user set up |
+| `initialView`, `defaultRange` | Open on a stretch of time, or on a range such as `1M` |
+| `mode`, `onModeChange` | Simple or advanced view, and the button that switches |
+| `expanded`, `onExpandedChange`, `expandedHeader` | The large view that fills the window |
+| `features` | Hide single parts |
+| `priceLines`, `onPriceLineMove`, `onPriceLineCancel`, `onPriceLineClick`, `onCreateAlert` | Alerts, orders and positions as lines |
+| `signals`, `onCreateSignal`, `onSignalChange`, `onSignalCancel`, `onSignalClick`, `signalEntry`, `signalExtras`, `signalActionLabel` | Trade signals |
+| `onShare` | A share button: picture, state and the time on screen |
+| `layoutStore`, `indicatorSetStore` | Where saved layouts and indicator sets are kept |
+| `onMount` | The chart exists: attach your own layers |
+| `toolbar`, `drawingToolbar`, `rangeBar`, `height`, `className`, `style` | Layout |
+
+The ref gives `chart`, `indicators`, `drawings`, `getState()`, `setState(state)`, `getView()`, `goTo(time)` and `screenshot()`.
 
 ### Plain time charts
 
@@ -223,7 +256,9 @@ import { TimeChart } from '@finmates/charts-react';
 />
 ```
 
-Series types are the same as the big chart (`line`, `area`, `stepLine`, `histogram`, `baseline`, `candles`...). Series with different dates line up on one time axis. By default the view is fixed and shows everything, and the page scrolls normally over it (wheel and touch); `interactive` lets the reader drag and pinch.
+Marks put an event on the line: a deposit, a withdrawal, a trade, a news item. Each has a `time`, a `kind` (`buy`, `sell`, `news`, `alert`, `info`), a `shape` (`up` or `down` arrow, or a lettered `dot`), an optional `caption` that is always shown and `text` shown on hover. Several marks on one bar stack, and captions that would overlap are left for the hover.
+
+Series types are the same as the big chart (`line`, `area`, `stepLine`, `histogram`, `baseline`, `candles`...). A `baseline` series is green above its `basePrice` and red below; without one, the base is the first value on screen. Series with different dates line up on one time axis. By default the view is fixed and shows everything, and the page scrolls normally over it (wheel and touch); `interactive` lets the reader drag and pinch.
 
 ### Sparklines for lists
 
@@ -279,7 +314,7 @@ drawings.setTool('fibRetracement'); // the next clicks place it
 | Volatility | Bollinger Bands, Keltner Channels, Donchian Channels, ATR, Standard Deviation, Historical Volatility |
 | Volume | VWAP (per session, in the exchange's time zone), Volume, Money Flow Index, On Balance Volume, Chaikin Money Flow |
 
-Indicator values are checked in tests against pandas reference results and a published RSI worked example.
+Indicator values are checked in tests against pandas reference results and a published RSI worked example. Every indicator has a row in the legend with hide, settings and remove buttons, and the Indicators dialog lists what is on the chart.
 
 **Your own indicators:** `registerIndicator({ id, name, inputs, plots, compute })` adds one to the picker; it is saved, restored and updated live like the built-in ones. **Indicator sets** save the indicators on a chart under a name and put them on any other chart in one click.
 
@@ -363,7 +398,7 @@ Layouts: 1, 2 side by side, 2 stacked, 3 (one large), 4, 6 and 8. Symbol, interv
 - **Marks:** if the datafeed has `loadMarks`, its trades, news and alerts appear on the bars with hover text.
 - **Go to date:** jumps to any date and loads older history on the way.
 - **Keyboard:** Alt+T trend line, Alt+H horizontal line, Alt+F Fib retracement, Alt+R rectangle and more; the full list is under Settings.
-- **Take it with you:** download or copy a picture, download the loaded bars as CSV, and `onShare` hands your app a picture and the chart's state for a share card.
+- **Take it with you:** download or copy a picture, download the loaded bars as CSV, and `onShare` hands your app a picture, the chart's state and the time on screen for a share card (see [Show someone the same chart](#show-someone-the-same-chart)).
 - **Any bar length:** type 2h, 45m or 3d in the interval menu; the chart builds it from the bars your datafeed has.
 - **Right-click menus:** on the chart (add alert, horizontal line, copy price, reset view), on drawings (clone, lock, hide, bring to front, delete) and on indicator panes (settings, hide, remove).
 
@@ -399,7 +434,9 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 <FinmatesChart initialState={savedState} onStateChange={save} {...rest} />
 ```
 
-`ChartState` is plain JSON: `{ symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings, display }`. Store it in localStorage or on your server, per user and per symbol. The component's ref also has `setState(state)` and `goTo(time)`.
+`ChartState` is plain JSON: `{ symbol, interval, chartType, brick, scaleMode, timeZone, compare, indicators, drawings, display }`. Store it in localStorage or on your server, per user. Indicators, interval and chart type are one setup for all symbols; drawings are kept per symbol inside it. Older saved versions load through `migrateChartState`.
+
+The state doesn't hold where the user was looking, so a returning user gets the newest bars. When you do want a place in time (a shared chart, a link to a date), pass `initialView={{ from, to }}`; the ref's `getView()` reads the current one.
 
 ## Run the demo
 
@@ -407,12 +444,15 @@ It also includes pool math: `tickToPrice`, `priceToTick`, `snapPrice`, `invertBa
 git clone https://github.com/sigachev/finmates-charts.git
 cd finmates-charts
 npm install
-npm run dev        # http://127.0.0.1:5173 · ?demo=lp liquidity pool · ?demo=multi four charts · ?theme=light
-npm test           # engine, chart types, indicators (checked against pandas), drawings, DeFi math
+npm run dev        # http://127.0.0.1:5173
+npm test           # engine, chart types, indicators (checked against pandas), drawings, DeFi math, MCP server
 npm run e2e        # browser tests of the demo, light and dark, desktop and phone width, 100k-bar speed
 npm run build
+npm run build:mcp  # the MCP server, from the library's own catalogs
 npm run check:ts49 # the published types work from a TypeScript 4.9 project
 ```
+
+Demo pages, combined with `&`: `?fresh` (forget the saved chart), `?theme=light`, `?view=simple` or `?view=advanced` (with the large view), `?off=themeSwitch,replay` (hide parts), `?signals`, `?demo=lp` (liquidity pool), `?demo=multi` (four charts), `?demo=time` (plain time charts).
 
 ## Browser support
 
@@ -430,7 +470,7 @@ Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues
 
 ## Building with an AI assistant
 
-[AGENTS.md](AGENTS.md) is a short working map for coding agents (Claude Code, Cursor, Copilot and others): which package does what, the exact names of the API, how to add an indicator, a drawing tool or your own layer, and the rules of the repo. Point your assistant at it before asking it to build on Finmates Charts.
+[AGENTS.md](AGENTS.md) is a working map for coding agents (Claude Code, Cursor, Copilot and others): which package does what, which piece to pick for a job, the exact names of the API, how to add an indicator, a drawing tool or your own layer, the rules of the repo and the mistakes people make. Point your assistant at it before asking it to build on Finmates Charts.
 
 Agents that speak MCP can also ask the library directly. [`packages/mcp`](packages/mcp) is a one-file server with eight read-only tools: list the indicators and get one's inputs, list the drawing tools and chart patterns, the chart types and the parts an app can hide, read the guide by topic, fetch example code, or search all of it.
 
