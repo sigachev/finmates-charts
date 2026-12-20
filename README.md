@@ -162,6 +162,17 @@ Filling the window works the same on desktop and phones; real full screen is a s
 
 In the simple view the line is green where the price is above the first price on screen and red where it is below, so the colour answers "up or down since the period started" at a glance.
 
+### Show someone the same chart
+
+`onShare` gives you a picture, the chart's state and the stretch of time on screen. Save the last two and hand them back to open the chart exactly as its author left it:
+
+```tsx
+<FinmatesChart datafeed={datafeed} symbol="BTC" onShare={({ picture, state, view }) => save({ picture, state, view })} />
+
+// later, for the reader
+<FinmatesChart datafeed={datafeed} symbol={saved.state.symbol} initialState={saved.state} initialView={saved.view} mode="simple" />
+```
+
 ### Show only what you need
 
 Every part of the chart can be turned off on its own, in both views. Everything is shown unless you say otherwise:

@@ -92,6 +92,8 @@ function App() {
                     onStateChange={(s) => localStorage.setItem(SAVED, JSON.stringify(s))}
                     onSymbolChange={setSymbol}
                     onThemeToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                    // ?window=FROM,TO (Unix seconds) opens on that stretch of time.
+                    initialView={params.has('window') ? { from: Number(params.get('window')!.split(',')[0]), to: Number(params.get('window')!.split(',')[1]) } : undefined}
                     // ?off=themeSwitch,replay hides those parts.
                     features={Object.fromEntries((params.get('off') ?? '').split(',').filter(Boolean).map((f) => [f, false]))}
                     {...(params.has('view')

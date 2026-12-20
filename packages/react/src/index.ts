@@ -1,4 +1,4 @@
-export { FinmatesChart, CHART_TYPES, type FinmatesChartProps, type FinmatesChartHandle } from './FinmatesChart';
+export { FinmatesChart, CHART_TYPES, type FinmatesChartProps, type FinmatesChartHandle, type ChartView } from './FinmatesChart';
 export { CHART_FEATURES, featureOn, type ChartFeature, type ChartFeatures } from './features';
 export { migrateChartState, CHART_STATE_VERSION, type ChartState, type DisplayOptions } from './state';
 export { SignalForm } from './SignalForm';

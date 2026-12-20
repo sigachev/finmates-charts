@@ -127,8 +127,14 @@ export interface FinmatesChartProps {
     signalEntry?: 'free' | 'market';
     /** More fields for a new signal, shown in the form above its buttons (how long it runs, a reason...). */
     signalExtras?: ReactNode;
-    /** Shows a share button; you get a picture of the chart and its state (symbol, interval, indicators, drawings). */
-    onShare?: (share: { picture: Blob | null; state: ChartState | null }) => void;
+    /**
+     * Shows a share button; you get a picture of the chart, its state (symbol, interval, indicators, drawings)
+     * and the stretch of time on screen. Give `state` and `view` back as `initialState` and `initialView` to
+     * show someone else the same chart.
+     */
+    onShare?: (share: { picture: Blob | null; state: ChartState | null; view: ChartView | null }) => void;
+    /** Opens on this stretch of time instead of the newest bars (older history is loaded when needed). */
+    initialView?: ChartView;
     /**
      * 'simple': a few date ranges, candles or a line, and the buttons you gave callbacks for (signal, alert,
      * share). No drawing tools, indicators menu or scale row. 'advanced' (default): everything. The same
@@ -167,6 +173,12 @@ export interface FinmatesChartProps {
     height?: number | string;
 }
 
+/** A stretch of time on the chart: the first and last bar on screen, in Unix seconds. */
+export interface ChartView {
+    from: number;
+    to: number;
+}
+
 export interface FinmatesChartHandle {
     chart: Chart | null;
     indicators: IndicatorManager | null;
@@ -176,6 +188,8 @@ export interface FinmatesChartHandle {
     setState(state: Partial<ChartState> | unknown): void;
     /** Scrolls to a date, loading older history when needed. */
     goTo(time: number): Promise<void>;
+    /** The stretch of time on screen now. */
+    getView(): ChartView | null;
     screenshot(): Promise<Blob | null>;
 }
 
@@ -573,7 +587,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const [customIntervals, setCustomIntervals] = useState<Resolution[]>([]);
     const [range, setRange] = useState<string | null>(null);
     /** A date range waiting for its bars to load: start time, or null for everything. */
-    const pendingRange = useRef<{ from: number | null } | undefined>(undefined);
+    const pendingRange = useRef<{ from: number | null; to?: number } | undefined>(undefined);
     const simple = (props.mode ?? 'advanced') === 'simple';
     const on = (f: ChartFeature) => featureOn(props.features, f);
     const featuresRef = useRef(props.features);
@@ -993,6 +1007,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         }
         const ts = chart.timeAxis;
         if (want.from === null) ts.showAll();
+        else if (want.to !== undefined) ts.showIndices(Math.floor(ts.indexOfTime(want.from)), Math.ceil(ts.indexOfTime(want.to)));
         else ts.showIndices(Math.max(0, Math.floor(ts.indexOfTime(want.from))), ts.lastIndex + 2);
         chart.panes.forEach((pn) => (pn.priceAxis.autoFit = true));
         chart.invalidate();
@@ -1036,6 +1051,12 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         [chart],
     );
 
+    const getView = useCallback((): ChartView | null => {
+        if (!chart || !chart.timeAxis.count) return null;
+        const w = chart.timeAxis.indexWindow();
+        return { from: chart.timeAxis.timeOfIndex(Math.floor(w.from)), to: chart.timeAxis.timeOfIndex(Math.ceil(w.to)) };
+    }, [chart]);
+
     const screenshot = useCallback(
         () =>
             new Promise<Blob | null>((resolve) => {
@@ -1052,6 +1073,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         getState,
         setState: applyState,
         goTo,
+        getView,
         screenshot,
     }));
 
@@ -1132,7 +1154,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             setDraftBusy(false);
         }
     };
-    const share = async () => props.onShare?.({ picture: await screenshot(), state: getState() });
+    const share = async () => props.onShare?.({ picture: await screenshot(), state: getState(), view: getView() });
     const copyPicture = async () => {
         const blob = await screenshot();
         if (!blob || !navigator.clipboard || typeof ClipboardItem === 'undefined') return void download();
@@ -1179,7 +1201,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     // A fresh chart opens on the range the app asked for.
     const openedRange = useRef(false);
     useEffect(() => {
-        if (openedRange.current || !chart || !parts.current || !props.defaultRange) return;
+        if (openedRange.current || !chart || !parts.current) return;
+        const view = props.initialView;
+        if (view && isFinite(view.from) && isFinite(view.to) && view.to > view.from) {
+            openedRange.current = true;
+            pendingRange.current = { from: view.from, to: view.to };
+            void applyRange();
+            return;
+        }
+        if (!props.defaultRange) return;
         openedRange.current = true;
         const r = (simple ? SIMPLE_RANGES : RANGES).find((x) => x.id === props.defaultRange);
         if (r) showRange(r);

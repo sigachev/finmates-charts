@@ -504,6 +504,23 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
+    test('a chart can open on a given stretch of time, loading older history for it', async ({ page }) => {
+        const now = Math.floor(Date.now() / 1000);
+        const from = now - 60 * 86400;
+        const to = now - 50 * 86400;
+        const errors = await open(page, `?fresh&window=${from},${to}`);
+        const shown = () =>
+            page.evaluate(() => {
+                const ts = (window as any).fm.chart.timeAxis;
+                const w = ts.indexWindow();
+                return { from: ts.timeOfIndex(Math.floor(w.from)), to: ts.timeOfIndex(Math.ceil(w.to)) };
+            });
+        // 1h bars: within a couple of bars of what was asked.
+        await expect.poll(async () => Math.abs((await shown()).from - from)).toBeLessThan(3 * 3600);
+        expect(Math.abs((await shown()).to - to)).toBeLessThan(3 * 3600);
+        expect(errors).toEqual([]);
+    });
+
     test('expand: the chart fills the window in the view it was in, Esc closes it', async ({ page }) => {
         const errors = await open(page, '?fresh&view=simple');
         const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());
