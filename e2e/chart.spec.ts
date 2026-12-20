@@ -582,6 +582,48 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
+    test('with moving and zooming turned off the chart is fixed, and the date ranges still work', async ({ page }) => {
+        const errors = await open(page, '?fresh&view=simple&off=panZoom');
+        const view = () =>
+            page.evaluate(() => {
+                const ts = (window as any).fm.chart.timeAxis;
+                const w = ts.indexWindow();
+                return [Math.round(w.from), Math.round(w.to), Math.round(ts.pxPerBar * 100)].join(',');
+            });
+        const before = await view();
+        // The page scrolls under a finger.
+        expect(await page.evaluate(() => getComputedStyle(document.querySelector('.fmc-plot canvas')!.parentElement!).touchAction)).toBe('pan-y');
+        await page.mouse.move(500, 300);
+        await page.mouse.down();
+        await page.mouse.move(250, 320, { steps: 6 });
+        await page.mouse.up();
+        expect(await view()).toBe(before);
+        const wheel = await page.evaluate(() => {
+            const e = new WheelEvent('wheel', { deltaY: 240, bubbles: true, cancelable: true, clientX: 400, clientY: 300 });
+            document.elementFromPoint(400, 300)!.dispatchEvent(e);
+            return e.defaultPrevented;
+        });
+        expect(wheel).toBe(false);
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('+');
+        expect(await view()).toBe(before);
+        // Hovering still shows the values.
+        // A press on the chart doesn't drop the chosen range, and another range still moves the view.
+        const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        await bar.getByRole('button', { name: '1W', exact: true }).click();
+        await expect.poll(view).not.toBe(before);
+        const week = await view();
+        await page.mouse.click(420, 280);
+        await expect(bar.getByRole('button', { name: '1W', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        expect(await view()).toBe(week);
+        // The same stretch of time stays on screen when the chart gets narrower.
+        const bars = () => page.evaluate(() => { const w = (window as any).fm.chart.timeAxis.indexWindow(); return Math.round(w.to - w.from); });
+        const wide = await bars();
+        await page.setViewportSize({ width: 900, height: 720 });
+        await expect.poll(async () => Math.abs((await bars()) - wide)).toBeLessThanOrEqual(2);
+        expect(errors).toEqual([]);
+    });
+
     test('simple view on a phone: the toolbar fits without scrolling', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 760 });
         const errors = await open(page, '?fresh&view=simple');

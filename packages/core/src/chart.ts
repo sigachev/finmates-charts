@@ -22,8 +22,9 @@ export interface ChartSettings {
     /** false: the wheel is left to the page (charts inside a scrolling page). */
     wheel: boolean;
     /**
-     * false: a fixed view. No dragging, zooming or stretching the axes; hovering still shows values, lines
-     * with handlers can still be dragged, and on touch screens the page scrolls under the finger.
+     * false: a fixed view. No dragging, pinching, zooming, stretching the axes or moving with the keys; the
+     * same stretch of time stays on screen when the chart changes width. Hovering or touching still shows
+     * values, lines with handlers can still be dragged, and on touch screens the page scrolls under the finger.
      */
     scroll: boolean;
     /** Always shows all the data across the full width (small charts with a fixed view). */
@@ -428,8 +429,11 @@ export class Chart extends Emitter<ChartEvents> {
         this.bctx.font = `${t.fontSize}px ${t.fontFamily}`;
         const plotHeight = Math.max(0, this.height - this.options.timeAxisHeight);
         this.priceAxisWidth = this.measureAxisWidth();
+        const widthBefore = this.timeAxis.width;
         this.timeAxis.width = Math.max(0, this.width - this.priceAxisWidth);
         if (this.options.fitAll) this.timeAxis.fitAll();
+        // A fixed view keeps the same stretch of time when the chart gets wider or narrower.
+        else if (!this.options.scroll && widthBefore > 0 && this.timeAxis.width > 0 && this.timeAxis.width !== widthBefore) this.timeAxis.stretch(this.timeAxis.width / widthBefore);
         const big = this.maximized && this.panes.includes(this.maximized) ? this.maximized : null;
         const share = (p: Pane) => (big ? (p === big ? 1 : 0) : p.collapsed ? 0 : p.weight);
         // Collapsed panes keep a thin strip so their name stays visible and they can be opened again.
@@ -1160,6 +1164,10 @@ export class Chart extends Emitter<ChartEvents> {
             // A fixed view: only layers with handlers (draggable lines) react to a press.
             const p = this.pointerFor(e);
             if (this.region(p.x, p.y) !== 'plot') return;
+            // A touch has no hover before it, so the values show from the first contact.
+            this.crosshair = { x: p.x, y: p.y };
+            this.invalidateOverlay();
+            this.emitCrosshair();
             for (const h of this.handlers) {
                 if (h.pointerDown?.(p)) {
                     this.drag = { kind: 'handler', handler: h };
@@ -1272,6 +1280,7 @@ export class Chart extends Emitter<ChartEvents> {
     private cursorFor(p: ChartPointer): string {
         const region = this.region(p.x, p.y);
         if (region === 'plot' && this.overPlus(p)) return 'pointer';
+        if (!this.options.scroll && region !== 'plot') return 'default';
         if (region === 'priceAxis') return 'ns-resize';
         if (region === 'timeAxis') return 'ew-resize';
         if (region === 'separator') return 'row-resize';
@@ -1353,6 +1362,7 @@ export class Chart extends Emitter<ChartEvents> {
     private onDoubleClick(e: MouseEvent): void {
         const p = this.pointerFor(e);
         const region = this.region(p.x, p.y);
+        if (!this.options.scroll && region !== 'plot') return;
         if (region === 'priceAxis') {
             const pane = this.paneAt(p.y);
             if (pane) pane.priceAxis.autoFit = true;
@@ -1370,6 +1380,7 @@ export class Chart extends Emitter<ChartEvents> {
             this.invalidate();
             return;
         }
+        if (!this.options.scroll) return;
         const ts = this.timeAxis;
         const step = e.shiftKey ? ts.pxPerBar * 10 : ts.pxPerBar;
         switch (e.key) {

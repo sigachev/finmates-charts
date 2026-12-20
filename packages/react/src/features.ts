@@ -28,7 +28,8 @@ export type ChartFeature =
     | 'scaleSwitches'
     | 'legend'
     | 'contextMenu'
-    | 'wheel';
+    | 'wheel'
+    | 'panZoom';
 
 export type ChartFeatures = Partial<Record<ChartFeature, boolean>>;
 
@@ -59,6 +60,7 @@ export const CHART_FEATURES: { id: ChartFeature; label: string; covers: string }
     { id: 'legend', label: 'Legend', covers: 'The symbol, prices and indicator rows at the top left of the chart.' },
     { id: 'contextMenu', label: 'Right-click menu', covers: 'The menu on right-click and long press.' },
     { id: 'wheel', label: 'Mouse wheel', covers: 'Zooming and moving the chart with the mouse wheel or a trackpad scroll. Off: the wheel scrolls the page; dragging, the date ranges and pinch on touch screens still work.' },
+    { id: 'panZoom', label: 'Moving and zooming', covers: 'Moving and zooming the chart by hand: dragging, pinching, the wheel, stretching the axes, the arrow, plus and minus keys. Off: the chart stays on the stretch of time the date ranges (or the app) put it on, a finger scrolls the page past it, and hovering or touching still shows the values.' },
 ];
 
 export function featureOn(features: ChartFeatures | undefined, id: ChartFeature): boolean {

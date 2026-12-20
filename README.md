@@ -157,6 +157,7 @@ const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
     onModeChange={setMode}            // shows the Advanced / Simple button
     defaultRange="1M"                 // a fresh chart opens on the last month
     features={{ wheel: mode === 'advanced' }}   // in the simple view the mouse wheel scrolls the page
+    // on a phone, a chart inside a page reads better fixed: features={{ panZoom: false }}
 />
 ```
 
@@ -226,6 +227,7 @@ Every part of the chart can be turned off on its own, in both views. Everything 
 | `dateRanges` `scaleSwitches` | The 1D 1M 1Y… buttons; the %, log and auto buttons |
 | `legend` `contextMenu` | The rows at the top left of the chart; the right-click menu |
 | `wheel` | Zooming and moving with the mouse wheel. Off: the wheel scrolls the page (dragging, the date ranges and pinch still work) |
+| `panZoom` | Moving and zooming by hand at all: drag, pinch, wheel, stretching the axes, keys. Off: a fixed chart. The date ranges still change what it shows, a finger scrolls the page past it, and touching or hovering still shows the values |
 
 `CHART_FEATURES` is the same list as data (id, label, what it covers), for a settings screen of your own. Turning a part off also turns off its keyboard shortcut and its right-click items. Parts that need a callback (`onCreateAlert`, `onCreateSignal`, `onShare`, `onThemeToggle`, `onModeChange`, `layoutStore`) only appear once you give it.
 

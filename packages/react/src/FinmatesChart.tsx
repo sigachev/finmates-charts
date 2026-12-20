@@ -806,9 +806,11 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         chart?.configure({ axisPlus: canAlert || canSignal });
     }, [chart, canAlert, canSignal]);
     const wheel = on('wheel');
+    // Off: a fixed view. The date ranges still move it; hands don't.
+    const panZoom = on('panZoom');
     useEffect(() => {
-        chart?.configure({ wheel });
-    }, [chart, wheel]);
+        chart?.configure({ wheel, scroll: panZoom });
+    }, [chart, wheel, panZoom]);
 
     const symbolName = status?.symbol?.symbol ?? symbol;
     useEffect(() => {
@@ -1043,7 +1045,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
 
     // Scrolling or zooming by hand leaves the chosen range.
     useEffect(() => {
-        if (!chart || !range) return;
+        if (!chart || !range || !panZoom) return;
         const off = chart.addInteractionHandler({
             pointerDown: () => {
                 setRange(null);
@@ -1051,7 +1053,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             },
         });
         return off;
-    }, [chart, range]);
+    }, [chart, range, panZoom]);
 
     const goTo = useCallback(
         async (time: number) => {

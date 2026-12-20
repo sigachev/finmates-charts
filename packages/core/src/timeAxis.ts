@@ -128,6 +128,13 @@ export class TimeAxis {
         this.clampOffset();
     }
 
+    /** Keeps the same bars on screen after the width changed by `ratio` (set `width` first). */
+    stretch(ratio: number): void {
+        if (!(ratio > 0) || !isFinite(ratio)) return;
+        this.pxPerBar = clamp(this.pxPerBar * ratio, this.minPxPerBar, this.maxPxPerBar);
+        this.clampOffset();
+    }
+
     clampOffset(): void {
         if (this.count === 0) {
             this.rightPad = 0;
