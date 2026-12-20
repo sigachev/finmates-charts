@@ -513,12 +513,12 @@ test.describe('more tools and settings', () => {
         await expect(page.getByRole('toolbar', { name: 'Chart toolbar' }).getByRole('button', { name: 'Indicators' })).toHaveCount(0);
 
         // Simple view: ranges and chart type can go too.
-        await open(page, '?fresh&view=simple&off=dateRanges,chartTypes,expand,viewSwitch');
+        await open(page, '?fresh&view=simple&off=dateRanges,chartTypes,fullScreen,viewSwitch');
         const simple = page.getByRole('toolbar', { name: 'Chart toolbar' });
         await expect(simple.getByRole('button', { name: '1M', exact: true })).toHaveCount(0);
         await expect(simple.getByRole('button', { name: 'Candles' })).toHaveCount(0);
         await expect(simple.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
-        await expect(simple.getByRole('button', { name: 'Open the chart large' })).toHaveCount(0);
+        await expect(simple.getByRole('button', { name: 'Full screen' })).toHaveCount(0);
         expect(errors).toEqual([]);
     });
 
@@ -539,12 +539,12 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
-    test('a narrow advanced toolbar keeps Simple and the expand button in reach', async ({ page }) => {
+    test('a narrow advanced toolbar keeps Simple, the app\'s button and full screen in reach', async ({ page }) => {
         await page.setViewportSize({ width: 820, height: 700 });
-        const errors = await open(page, '?fresh&view=advanced');
+        const errors = await open(page, '?fresh&view=advanced&own');
         const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
         const edge = await bar.evaluate((el) => el.getBoundingClientRect().right);
-        for (const name of ['Simple', 'Open the chart large']) {
+        for (const name of ['Simple', 'Add to favourites', 'Full screen']) {
             const box = (await bar.getByRole('button', { name }).boundingBox())!;
             expect(box.x + box.width).toBeLessThanOrEqual(edge + 0.5);
         }
@@ -556,27 +556,29 @@ test.describe('more tools and settings', () => {
         expect(errors).toEqual([]);
     });
 
-    test('expand: the chart fills the window in the view it was in, Esc closes it', async ({ page }) => {
-        const errors = await open(page, '?fresh&view=simple');
-        const size = () => page.evaluate(() => document.querySelector('.fmc')!.getBoundingClientRect().toJSON());
-        const before = await size();
-        await page.getByRole('button', { name: 'Open the chart large' }).click();
-        await expect(page.locator('.fmc.fmc-fill')).toBeVisible();
-        const vp = page.viewportSize()!;
-        const big = await size();
-        expect(big.width).toBe(vp.width);
-        expect(big.height).toBe(vp.height);
-        await expect(page.locator('.fmc-xhead')).toContainText('demo data');
-        // Still the simple view; Advanced is one click away and stays on after closing.
-        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toHaveCount(0);
-        await page.getByRole('button', { name: 'Advanced' }).click();
-        await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
-        await page.getByRole('button', { name: 'Simple' }).click();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.fmc.fmc-fill')).toHaveCount(0);
-        const after = await size();
-        expect(after.width).toBe(before.width);
-        await expect(page.getByRole('button', { name: 'Open the chart large' })).toBeVisible();
+    test('an app\'s own button sits on the toolbar in both views', async ({ page }) => {
+        const errors = await open(page, '?fresh&view=simple&own');
+        const bar = page.getByRole('toolbar', { name: 'Chart toolbar' });
+        await bar.getByRole('button', { name: 'Add to favourites' }).click();
+        await expect(bar.getByRole('button', { name: 'Remove from favourites' })).toHaveAttribute('aria-pressed', 'true');
+        await bar.getByRole('button', { name: 'Advanced' }).click();
+        await expect(page.getByRole('toolbar', { name: 'Chart toolbar' }).getByRole('button', { name: 'Remove from favourites' })).toBeVisible();
+        expect(errors).toEqual([]);
+    });
+
+    test('with the wheel turned off the page scrolls and the chart stays put', async ({ page }) => {
+        const wheelOver = () =>
+            page.evaluate(() => {
+                const ts = (window as any).fm.chart.timeAxis;
+                const before = ts.pxPerBar;
+                const e = new WheelEvent('wheel', { deltaY: 240, bubbles: true, cancelable: true, clientX: 400, clientY: 300 });
+                document.elementFromPoint(400, 300)!.dispatchEvent(e);
+                return { taken: e.defaultPrevented, zoomed: ts.pxPerBar !== before };
+            });
+        const errors = await open(page, '?fresh&off=wheel');
+        expect(await wheelOver()).toEqual({ taken: false, zoomed: false });
+        await open(page, '?fresh');
+        expect(await wheelOver()).toEqual({ taken: true, zoomed: true });
         expect(errors).toEqual([]);
     });
 

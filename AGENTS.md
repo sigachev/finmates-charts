@@ -27,7 +27,8 @@ Dependencies point one way: react → drawings, indicators, crypto → core. Cor
 | You need | Use |
 |---|---|
 | A full trading chart in a React page | `<FinmatesChart datafeed symbol />` |
-| The same chart for casual visitors | `mode="simple"` (+ `onModeChange` for the Advanced button, `expanded` for the large view) |
+| The same chart for casual visitors | `mode="simple"` (+ `onModeChange` for the Advanced button, `features={{ wheel: false }}` so the wheel scrolls the page) |
+| The chart in your app's own pop-up or panel | a wrapper that changes size around the same chart, opened by your button in `toolbarEnd` (`<ToolbarButton>`) |
 | A chart without some of its buttons | `features={{ themeSwitch: false, replay: false }}` |
 | Someone else's chart, to look at only | `initialState` + `initialView` + `features={{ drawingTools: false, indicators: false }}` |
 | A value over time without toolbars (portfolio value, profit per month, a chart in an article) | `<TimeChart series={[{ id, type, data }]} format marks lines onHover />` |
@@ -94,7 +95,8 @@ Rules of the component:
 - An indicator is removed from its legend row (hide, settings, remove) or from the "On the chart" list in the Indicators dialog.
 - The toolbar adapts to the chart's width: fewer bar lengths are spelled out when it is narrow, and the Simple / Advanced and expand buttons stay pinned at the right (`.fmc-pin`). Put a new toolbar button before the pin, not after it.
 - `mode="simple"` shows a short toolbar (ranges 1D 1W 1M 1Y All, candles or line, and the signal, alert and share buttons you gave callbacks for) and hides the drawing toolbar, indicators menu and scale row; `mode="advanced"` (default) shows everything. Both are the same chart, so nothing reloads and drawings and indicators stay on screen. Give `onModeChange` to get the Advanced / Simple button, and keep `mode` in your app. `defaultRange="1M"` opens a fresh chart on that range.
-- `expanded` + `onExpandedChange`: the chart fills the browser window when your app says so (the expand button asks; Esc and the close button ask to leave). Real full screen is then a second button inside. `expandedHeader` is shown above the toolbar while expanded. Without these props the expand button goes to real full screen as before.
+- Full screen is the chart's own (`features.fullScreen`): the browser's real full screen, or filling the window on iPhone. The library has no pop-up or "large view" of its own: that belongs to the app, which wraps the chart in a container it resizes and opens it with its own button in `toolbarEnd` (rendered in the pinned end of both toolbars, before the full screen button; `<ToolbarButton title onClick active>` looks like the chart's buttons). App dialogs opened from the chart are outside it, so they are not visible while the chart is in real full screen: leave full screen first (`document.exitFullscreen()`).
+- `features.wheel` (default on) is the mouse wheel and trackpad scroll over the chart. Off, the wheel scrolls the page; dragging, the date ranges and pinch still work. Good for a chart in the middle of a long page.
 - `initialView={{ from, to }}` (Unix seconds) opens on that stretch of time, loading older history when needed. `onShare` reports `{ picture, state, view }` and the ref has `getView()`. The view is not part of `ChartState`: a returning user gets the newest bars, a shared chart gets what its author saw.
 - `features={{ themeSwitch: false, replay: false }}` hides single parts in both views; everything is on by default. The list is `ChartFeature` / `CHART_FEATURES` in `packages/react/src/features.ts`. A new toolbar button or menu gets its own entry there and is wrapped in `on('name')`; turning a part off also turns off its shortcut, its right-click items and, for indicators, the buttons on legend rows. `drawingTools: false` also makes the drawings already on the chart view-only (`DrawingManager.viewOnly`): use it to show a chart to a reader.
 - The simple view's line is the `baseline` series with no `basePrice`: green above the first bar on screen, red below.
@@ -220,7 +222,7 @@ npm run check:originality
 npm run e2e              # Playwright against the playground (CHROME_PATH=/path/to/chrome to use an installed browser)
 ```
 
-Playground pages: `/?fresh` (ignore the saved state), `?theme=light`, `?view=simple` or `?view=advanced` (the app keeps the view and the large view), `?off=themeSwitch,replay` (hide parts), `?window=FROM,TO` (open on that stretch of time, Unix seconds), `?signals` (sample signals), `?demo=lp` (liquidity pool), `?demo=multi`, `?demo=time` (plain time charts). In the browser console `fm` is `{ chart, price, indicators, drawings }`, `priceLines` and `signals` are the app's lists.
+Playground pages: `/?fresh` (ignore the saved state), `?theme=light`, `?view=simple` or `?view=advanced` (the app keeps the view), `?own` (the app's own toolbar button), `?off=themeSwitch,replay` (hide parts), `?window=FROM,TO` (open on that stretch of time, Unix seconds), `?signals` (sample signals), `?demo=lp` (liquidity pool), `?demo=multi`, `?demo=time` (plain time charts). In the browser console `fm` is `{ chart, price, indicators, drawings }`, `priceLines` and `signals` are the app's lists.
 
 A change is done when typecheck, tests, build, both checks and the browser tests pass, it has been looked at in light and dark at 1280 px and 390 px, and README.md and this file say what is now true.
 

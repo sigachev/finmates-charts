@@ -127,13 +127,10 @@ export interface FinmatesChartProps {
     /** The date range a fresh chart (no saved state) opens with in the simple view, e.g. '1M'. */
     defaultRange?: string;
     /**
-     * The chart fills the browser window (kept in your app). With `onExpandedChange` the expand button asks
-     * your app for it, and real full screen becomes a second button inside the expanded chart.
+     * Your own buttons at the right end of the toolbar, next to the full screen button, in both views.
+     * Use `<ToolbarButton>` so they look like the chart's own.
      */
-    expanded?: boolean;
-    onExpandedChange?: (expanded: boolean) => void;
-    /** Shown above the toolbar while the chart fills the window: a title, the price, your own buttons. */
-    expandedHeader?: ReactNode;
+    toolbarEnd?: ReactNode;
     /** Where named indicator sets are kept (default: this browser). */
     indicatorSetStore?: IndicatorSetStore;
     /** Date range buttons and scale switches under the chart. Default true. */
@@ -583,20 +580,8 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const featuresRef = useRef(props.features);
     featuresRef.current = props.features;
     const drawTools = drawingToolbar && on('drawingTools');
-    /** Filling the window: asked for by the app (`expanded`), or our own fallback where there is no full screen. */
-    const [ownFilled, setOwnFilled] = useState(false);
-    const appExpands = props.onExpandedChange !== undefined || props.expanded !== undefined;
-    const filled = appExpands ? !!props.expanded : ownFilled;
-    const onExpandedChange = useRef(props.onExpandedChange);
-    onExpandedChange.current = props.onExpandedChange;
-    const setFilled = useCallback(
-        (v: boolean) => {
-            if (!appExpands) return setOwnFilled(v);
-            if (!v && document.fullscreenElement) void document.exitFullscreen();
-            onExpandedChange.current?.(v);
-        },
-        [appExpands],
-    );
+    /** Filling the window: only where the browser has no full screen for page elements (iPhone). */
+    const [filled, setFilled] = useState(false);
     const [nativeFull, setNativeFull] = useState(false);
     useEffect(() => {
         const sync = () => setNativeFull(!!rootRef.current && document.fullscreenElement === rootRef.current);
@@ -613,7 +598,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             document.body.style.overflow = before;
             document.removeEventListener('keydown', onKey);
         };
-    }, [filled, setFilled]);
+    }, [filled]);
     const [, setRev] = useState(0);
     const bump = useCallback(() => setRev((r) => r + 1), []);
 
@@ -775,6 +760,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     useEffect(() => {
         chart?.configure({ axisPlus: canAlert || canSignal });
     }, [chart, canAlert, canSignal]);
+    const wheel = on('wheel');
+    useEffect(() => {
+        chart?.configure({ wheel });
+    }, [chart, wheel]);
 
     const symbolName = status?.symbol?.symbol ?? symbol;
     useEffect(() => {
@@ -1098,22 +1087,15 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const el = rootRef.current;
         if (!el) return;
         if (document.fullscreenElement) return void document.exitFullscreen();
-        if (appExpands) {
-            if (typeof el.requestFullscreen === 'function') void el.requestFullscreen().catch(() => undefined);
-            return;
-        }
         if (filled) return setFilled(false);
         if (typeof el.requestFullscreen === 'function') el.requestFullscreen().catch(() => setFilled(true));
         else setFilled(true);
     };
-    const canNativeFull = typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function';
-    const expandButtons = !on('expand') ? null : appExpands ? (
+    const expandButtons = (
         <>
-            {filled && canNativeFull && <IconButton icon="maximize" title={nativeFull ? 'Exit full screen' : 'Full screen'} on={nativeFull} onClick={fullscreen} />}
-            <IconButton icon={filled ? 'close' : 'expand'} title={filled ? 'Close the large chart (Esc)' : 'Open the chart large'} onClick={() => setFilled(!filled)} />
+            {props.toolbarEnd}
+            {on('fullScreen') && <IconButton icon="expand" title={filled || nativeFull ? 'Exit full screen' : 'Full screen'} on={filled || nativeFull} onClick={fullscreen} />}
         </>
-    ) : (
-        <IconButton icon="expand" title={filled || nativeFull ? 'Exit full screen' : 'Full screen'} on={filled || nativeFull} onClick={fullscreen} />
     );
     const lastPrice = () => {
         const last = parts.current?.price.lastPoint();
@@ -1258,7 +1240,6 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             className={`fmc${filled ? ' fmc-fill' : ''} ${props.className ?? ''}`}
             style={{ ...(themeVars(t) as CSSProperties), height: props.height ?? '100%', ...props.style }}
         >
-            {filled && props.expandedHeader && <div className="fmc-xhead">{props.expandedHeader}</div>}
             {toolbar && simple && (
                 <div className="fmc-top fmc-top-simple" role="toolbar" aria-label="Chart toolbar">
                     {on('dateRanges') &&
@@ -1286,7 +1267,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     {canShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
                     <span className="fmc-pin">
                         {canSwitchView && (
-                            <button type="button" className={`fmc-btn fmc-outline${filled ? '' : ' fmc-hide-sm'}`} title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
+                            <button type="button" className="fmc-btn fmc-outline fmc-hide-sm" title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
                                 Advanced
                             </button>
                         )}

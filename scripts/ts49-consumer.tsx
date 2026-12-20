@@ -2,7 +2,7 @@ import { mountChart, SignalLevels, draftSignal, type Datafeed, type TradeSignal 
 import { IndicatorManager, registerIndicator } from '@finmates/charts-indicators';
 import { DrawingManager } from '@finmates/charts-drawings';
 import { RangeBand } from '@finmates/charts-crypto';
-import { FinmatesChart, Sparkline, TimeChart, migrateChartState } from '@finmates/charts-react';
+import { FinmatesChart, Sparkline, TimeChart, ToolbarButton, migrateChartState } from '@finmates/charts-react';
 declare const feed: Datafeed;
 const chart = mountChart(document.body, {});
 const s = chart.mainPane.newSeries('candles');
@@ -20,5 +20,5 @@ chart.setTimes([1, 2, 3]);
 chart.configure({ scroll: false, fitAll: true, wheel: false });
 export const c = <TimeChart series={[{ id: 'v', type: 'area', data: [{ time: 1, value: 2 }] }]} marks={[{ time: 1, kind: 'buy', shape: 'up', caption: '+$5' }]} format={(v) => `$${v}`} onHover={(h) => void h?.values.v} />;
 export const d = <FinmatesChart datafeed={feed} symbol="BTC" signalEntry="market" signalExtras={<span />} />;
-export const d2 = <FinmatesChart datafeed={feed} symbol="BTC" mode="simple" onModeChange={(m) => void m} defaultRange="1M" expanded={false} onExpandedChange={(x) => void x} expandedHeader={<span />} />;
+export const d2 = <FinmatesChart datafeed={feed} symbol="BTC" mode="simple" onModeChange={(m) => void m} defaultRange="1M" toolbarEnd={<ToolbarButton title="Open large" onClick={() => undefined}>+</ToolbarButton>} features={{ wheel: false, fullScreen: false }} />;
 export const d3 = <FinmatesChart datafeed={feed} symbol="BTC" features={{ themeSwitch: false, replay: false }} initialView={{ from: 1, to: 2 }} onShare={({ view }) => void view?.from} />;

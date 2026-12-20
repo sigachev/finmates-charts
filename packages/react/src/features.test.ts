@@ -13,7 +13,7 @@ describe('chart features', () => {
     it('the list names every part once', () => {
         const ids = CHART_FEATURES.map((f) => f.id);
         expect(new Set(ids).size).toBe(ids.length);
-        expect(ids.length).toBe(24);
+        expect(ids.length).toBe(25);
         for (const f of CHART_FEATURES) expect(f.label.length > 0 && f.covers.length > 0).toBe(true);
     });
 });

@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { aggregateBars, type Bar } from '@finmates/charts-core';
 import type { PriceLine, TradeSignal } from '@finmates/charts-core';
-import { FinmatesChart, FinmatesMultiChart, Sparkline, localLayoutStore, type ChartState } from '@finmates/charts-react';
+import { FinmatesChart, FinmatesMultiChart, Sparkline, ToolbarButton, localLayoutStore, type ChartState } from '@finmates/charts-react';
 
 const layouts = localLayoutStore();
 import { TOOLS } from '@finmates/charts-drawings';
@@ -44,9 +44,9 @@ function App() {
     );
     useEffect(() => void Object.assign(window, { signals }), [signals]);
     const initial = useMemo(() => (params.has('fresh') ? undefined : loadSaved()), []);
-    // ?view=simple opens the short toolbar; the chart can also fill the window (kept here, as an app would).
+    // ?view=simple opens the short toolbar.
     const [mode, setMode] = useState<'simple' | 'advanced'>(params.get('view') === 'simple' ? 'simple' : 'advanced');
-    const [expanded, setExpanded] = useState(false);
+    const [starred, setStarred] = useState(false);
     const bg = theme === 'dark' ? '#0e0f11' : '#f2f3f5';
     const text = theme === 'dark' ? '#d6d8de' : '#1f2329';
     const rows = useMemo(
@@ -101,9 +101,12 @@ function App() {
                               mode,
                               onModeChange: setMode,
                               defaultRange: mode === 'simple' && !initial ? '1M' : undefined,
-                              expanded,
-                              onExpandedChange: setExpanded,
-                              expandedHeader: <strong>{symbol} · demo data</strong>,
+                              // ?own adds a button of the app's own to the toolbar.
+                              toolbarEnd: params.has('own') ? (
+                                  <ToolbarButton title={starred ? 'Remove from favourites' : 'Add to favourites'} active={starred} onClick={() => setStarred((v) => !v)}>
+                                      {starred ? '★' : '☆'}
+                                  </ToolbarButton>
+                              ) : undefined,
                           }
                         : {})}
                     onMount={(api) => void Object.assign(window, { fm: api })}

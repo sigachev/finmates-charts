@@ -41,7 +41,6 @@ export const CSS = `
 .fmc-wide{display:inline-flex;align-items:center;gap:2px}
 .fmc-narrow{display:none}
 .fmc-btn.fmc-outline{border:1px solid var(--fmc-border);margin:0 4px;font-size:12px;height:26px}
-.fmc-xhead{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;border-bottom:1px solid var(--fmc-border);flex:none}
 .fmc-body{display:flex;flex:1;min-height:0}
 .fmc-left{display:flex;flex-direction:column;gap:2px;width:44px;padding:6px 4px;border-right:1px solid var(--fmc-border);flex:none;overflow-y:auto;scrollbar-width:none}
 .fmc-plot{position:relative;flex:1;min-width:0}

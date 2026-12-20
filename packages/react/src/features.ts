@@ -22,12 +22,13 @@ export type ChartFeature =
     | 'picture'
     | 'share'
     | 'viewSwitch'
-    | 'expand'
+    | 'fullScreen'
     | 'drawingTools'
     | 'dateRanges'
     | 'scaleSwitches'
     | 'legend'
-    | 'contextMenu';
+    | 'contextMenu'
+    | 'wheel';
 
 export type ChartFeatures = Partial<Record<ChartFeature, boolean>>;
 
@@ -51,12 +52,13 @@ export const CHART_FEATURES: { id: ChartFeature; label: string; covers: string }
     { id: 'picture', label: 'Download picture', covers: 'The camera button.' },
     { id: 'share', label: 'Share', covers: 'The share button (needs onShare).' },
     { id: 'viewSwitch', label: 'Simple / Advanced', covers: 'The button that switches the view (needs onModeChange).' },
-    { id: 'expand', label: 'Large view', covers: 'The expand and full screen buttons.' },
+    { id: 'fullScreen', label: 'Full screen', covers: 'The full screen button.' },
     { id: 'drawingTools', label: 'Drawing tools', covers: 'The drawing toolbar on the left, its keyboard shortcuts and the drawing items of the right-click menu. Off: drawings already on the chart are shown and can\'t be changed.' },
     { id: 'dateRanges', label: 'Date ranges', covers: 'The 1D, 1M, 1Y... buttons.' },
     { id: 'scaleSwitches', label: 'Scale switches', covers: 'The %, log and auto buttons under the chart.' },
     { id: 'legend', label: 'Legend', covers: 'The symbol, prices and indicator rows at the top left of the chart.' },
     { id: 'contextMenu', label: 'Right-click menu', covers: 'The menu on right-click and long press.' },
+    { id: 'wheel', label: 'Mouse wheel', covers: 'Zooming and moving the chart with the mouse wheel or a trackpad scroll. Off: the wheel scrolls the page; dragging, the date ranges and pinch on touch screens still work.' },
 ];
 
 export function featureOn(features: ChartFeatures | undefined, id: ChartFeature): boolean {

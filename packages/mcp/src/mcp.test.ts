@@ -16,7 +16,7 @@ describe('the catalog comes from the library itself', () => {
         expect(catalog.indicators).toHaveLength(33);
         expect(catalog.drawingTools).toHaveLength(62);
         expect(catalog.chartTypes).toHaveLength(19);
-        expect(catalog.features).toHaveLength(24);
+        expect(catalog.features).toHaveLength(25);
         expect(catalog.indicators.find((i) => i.id === 'rsi')).toMatchObject({ category: 'Momentum', drawnOn: 'own pane' });
         expect(catalog.drawingTools.find((t) => t.type === 'brush')?.clicks).toMatch(/freehand/);
     });

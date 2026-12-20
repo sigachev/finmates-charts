@@ -141,7 +141,7 @@ return { symbol: 'AAPL', name: 'Apple', type: 'stock', exchange: 'NASDAQ', timez
 
 The toolbars, menus and dialogs take their colors from the same theme.
 
-### A simple view and a large view
+### A simple view for visitors
 
 <p align="center"><img src="docs/images/simple-view.png" alt="The simple view: five date ranges, candles or line, alert, signal and share buttons, and a line that is green above the period's start and red below" width="900"></p>
 
@@ -149,7 +149,6 @@ Not every visitor wants sixty drawing tools. `mode="simple"` shows a short toolb
 
 ```tsx
 const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
-const [large, setLarge] = useState(false);
 
 <FinmatesChart
     datafeed={datafeed}
@@ -157,15 +156,31 @@ const [large, setLarge] = useState(false);
     mode={mode}
     onModeChange={setMode}            // shows the Advanced / Simple button
     defaultRange="1M"                 // a fresh chart opens on the last month
-    expanded={large}                  // the chart fills the browser window
-    onExpandedChange={setLarge}       // the expand button, Esc and the close button ask here
-    expandedHeader={<b>Bitcoin</b>}   // shown above the toolbar while large
+    features={{ wheel: mode === 'advanced' }}   // in the simple view the mouse wheel scrolls the page
 />
 ```
 
-Filling the window works the same on desktop and phones; real full screen is a second button inside the large view where the browser has it.
-
 In the simple view the line is green where the price is above the first price on screen and red where it is below, so the colour answers "up or down since the period started" at a glance.
+
+### Full screen, and your own button on the toolbar
+
+The chart has a full screen button (on iPhone, where page elements can't go full screen, it fills the window instead). Anything else is up to your app: `toolbarEnd` puts your own buttons next to it, in both views. A larger chart in your app's own pop-up is a wrapper that changes size around the same chart, so nothing reloads and a half-drawn line survives:
+
+```tsx
+import { FinmatesChart, ToolbarButton } from '@finmates/charts-react';
+
+<div className={large ? 'my-popup' : 'my-card'}>
+    <FinmatesChart
+        datafeed={datafeed}
+        symbol="BTC"
+        toolbarEnd={
+            <ToolbarButton title={large ? 'Close' : 'Open large'} onClick={() => setLarge(!large)}>
+                <MyIcon />
+            </ToolbarButton>
+        }
+    />
+</div>
+```
 
 ### Show someone the same chart
 
@@ -207,9 +222,10 @@ Every part of the chart can be turned off on its own, in both views. Everything 
 | `goToDate` `replay` `layouts` | Calendar, bar replay, saved layouts |
 | `signals` `alerts` `share` | Their toolbar buttons, right-click items and shortcuts |
 | `themeSwitch` `settings` `picture` | Light / dark button, the gear menu, download a picture |
-| `viewSwitch` `expand` | The Simple / Advanced button; the large view and full screen |
+| `viewSwitch` `fullScreen` | The Simple / Advanced button; the full screen button |
 | `dateRanges` `scaleSwitches` | The 1D 1M 1Y… buttons; the %, log and auto buttons |
 | `legend` `contextMenu` | The rows at the top left of the chart; the right-click menu |
+| `wheel` | Zooming and moving with the mouse wheel. Off: the wheel scrolls the page (dragging, the date ranges and pinch still work) |
 
 `CHART_FEATURES` is the same list as data (id, label, what it covers), for a settings screen of your own. Turning a part off also turns off its keyboard shortcut and its right-click items. Parts that need a callback (`onCreateAlert`, `onCreateSignal`, `onShare`, `onThemeToggle`, `onModeChange`, `layoutStore`) only appear once you give it.
 
@@ -223,7 +239,7 @@ Every part of the chart can be turned off on its own, in both views. Everything 
 | `initialState`, `onStateChange` | Restore and save everything the user set up |
 | `initialView`, `defaultRange` | Open on a stretch of time, or on a range such as `1M` |
 | `mode`, `onModeChange` | Simple or advanced view, and the button that switches |
-| `expanded`, `onExpandedChange`, `expandedHeader` | The large view that fills the window |
+| `toolbarEnd` | Your own buttons at the right end of the toolbar |
 | `features` | Hide single parts |
 | `priceLines`, `onPriceLineMove`, `onPriceLineCancel`, `onPriceLineClick`, `onCreateAlert` | Alerts, orders and positions as lines |
 | `signals`, `onCreateSignal`, `onSignalChange`, `onSignalCancel`, `onSignalClick`, `signalEntry`, `signalExtras`, `signalActionLabel` | Trade signals |
@@ -452,7 +468,7 @@ npm run build:mcp  # the MCP server, from the library's own catalogs
 npm run check:ts49 # the published types work from a TypeScript 4.9 project
 ```
 
-Demo pages, combined with `&`: `?fresh` (forget the saved chart), `?theme=light`, `?view=simple` or `?view=advanced` (with the large view), `?off=themeSwitch,replay` (hide parts), `?signals`, `?demo=lp` (liquidity pool), `?demo=multi` (four charts), `?demo=time` (plain time charts).
+Demo pages, combined with `&`: `?fresh` (forget the saved chart), `?theme=light`, `?view=simple` or `?view=advanced` (the app keeps the view), `?own` (a button of the app's own on the toolbar), `?off=themeSwitch,replay` (hide parts), `?signals`, `?demo=lp` (liquidity pool), `?demo=multi` (four charts), `?demo=time` (plain time charts).
 
 ## Browser support
 

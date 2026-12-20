@@ -36,11 +36,10 @@ export function PriceChart() {
 }`,
     },
     {
-        id: 'simple-and-large',
-        title: 'Simple view, Advanced switch and a large view',
-        about: 'A short toolbar by default; the app keeps the view and whether the chart fills the window.',
+        id: 'simple-view',
+        title: 'Simple view with an Advanced switch',
+        about: 'A short toolbar by default; the app keeps the view. In the simple view the wheel is left to the page.',
         code: `const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
-const [large, setLarge] = useState(false);
 
 <FinmatesChart
     datafeed={datafeed}
@@ -48,10 +47,30 @@ const [large, setLarge] = useState(false);
     mode={mode}
     onModeChange={setMode}
     defaultRange="1M"
-    expanded={large}
-    onExpandedChange={setLarge}
-    expandedHeader={<b>Bitcoin</b>}
+    features={{ wheel: mode === 'advanced' }}
 />`,
+    },
+    {
+        id: 'toolbar-button',
+        title: 'Your own toolbar button (a pop-up, a favourite star...)',
+        about: 'The chart goes to real full screen by itself. Anything else, like opening it in your app\'s own pop-up, is your button on its toolbar.',
+        code: `import { FinmatesChart, ToolbarButton } from '@finmates/charts-react';
+
+const [large, setLarge] = useState(false);
+
+// One chart: your wrapper changes size and place, the chart inside follows it.
+<div className={large ? 'my-popup' : 'my-card'}>
+    <FinmatesChart
+        datafeed={datafeed}
+        symbol="BTC"
+        toolbarEnd={
+            <ToolbarButton title={large ? 'Close' : 'Open large'} onClick={() => setLarge(!large)}>
+                <MyIcon />
+            </ToolbarButton>
+        }
+        features={{ fullScreen: large }}
+    />
+</div>`,
     },
     {
         id: 'features',

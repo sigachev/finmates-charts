@@ -135,6 +135,15 @@ export function IconButton({
     );
 }
 
+/** A button for the chart's toolbar that looks like its own: pass it in `toolbarEnd`. `children` is your icon or a short label. */
+export function ToolbarButton({ title, onClick, active, disabled, children }: { title: string; onClick: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+    return (
+        <button type="button" className="fmc-btn" title={title} aria-label={title} aria-pressed={active} disabled={disabled} onClick={onClick}>
+            {children}
+        </button>
+    );
+}
+
 export const PALETTE = [
     '#2962ff', '#2688eb', '#00bcd4', '#089981', '#4caf50', '#cddc39', '#ffeb3b', '#ff9800',
     '#f23645', '#e91e63', '#9c27b0', '#673ab7', '#787b86', '#b2b5be', '#ffffff', '#000000',
