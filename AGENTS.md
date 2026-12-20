@@ -17,6 +17,7 @@ Time is always **Unix seconds (UTC)**. Prices are plain numbers. Everything a us
 | `@finmates/charts-drawings` | `packages/drawings` | 62 drawing tools, `DrawingManager`. |
 | `@finmates/charts-crypto` | `packages/crypto` | LP range band, liquidity/volume profile, event marks, expected-move cone, option strikes, pool math. |
 | `@finmates/charts-react` | `packages/react` | `<FinmatesChart>` (full chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>`, `<Sparkline>`, save/restore. |
+| `@finmates/charts-mcp` | `packages/mcp` | MCP server for AI agents: what the library has, read from its catalogs. `server.mjs` and `src/catalog.json` are built files. |
 | playground | `apps/playground` | Demo and the page the browser tests drive. |
 
 Dependencies point one way: react → drawings, indicators, crypto → core. Core must never import from the others.
@@ -190,8 +191,9 @@ Mark inputs that are a number of bars with `lookback: true`: live updates recomp
 npm install
 npm run dev              # playground at http://127.0.0.1:5173
 npm run typecheck
-npm test                 # Vitest: engine, indicators (checked against pandas), drawings, signals, DeFi math
+npm test                 # Vitest: engine, indicators (checked against pandas), drawings, signals, DeFi math, the MCP server
 npm run build
+npm run build:mcp        # after changing an indicator, a drawing tool, a chart type, CHART_FEATURES, AGENTS.md or the MCP examples
 npm run check:ts49       # the built types from a TypeScript 4.9 project
 npm run check:originality
 npm run e2e              # Playwright against the playground (CHROME_PATH=/path/to/chrome to use an installed browser)

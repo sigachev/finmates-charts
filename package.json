@@ -12,10 +12,12 @@
     "dev": "npm run dev -w playground",
     "e2e": "playwright test",
     "check:ts49": "node scripts/check-ts49.mjs",
-    "check:originality": "python3 scripts/originality.py"
+    "check:originality": "python3 scripts/originality.py",
+    "build:mcp": "npm run build -w @finmates/charts-mcp"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

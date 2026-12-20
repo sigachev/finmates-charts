@@ -58,8 +58,9 @@ Written from scratch in TypeScript. No dependencies. About 70 KB gzipped for eve
 |---|---|
 | `@finmates/charts-core` | The engine: panes, price and time scales, 19 chart types, crosshair, zoom and scroll, data loading, alert and order lines, datafeed marks, bar replay, sparklines. Works without React. |
 | `@finmates/charts-indicators` | 33 indicators and a manager that keeps them up to date as new bars arrive. |
-| `@finmates/charts-drawings` | 21 drawing tools with select, move, edit, magnet, settings, undo and redo. |
+| `@finmates/charts-drawings` | 62 drawing tools with select, move, edit, magnet, settings, undo and redo. |
 | `@finmates/charts-crypto` | DeFi views: LP range band, liquidity and volume profiles, event markers, expected-move cone, option strikes, pool tick math. |
+| `@finmates/charts-mcp` | A small MCP server that tells AI coding agents what the library has: indicators, drawing tools, chart types, settings, guide and examples. |
 | `@finmates/charts-react` | `<FinmatesChart>` (the complete chart with toolbars), `<FinmatesMultiChart>`, `<TimeChart>` (plain lines, areas and bars over time), `<Sparkline>` and saved layouts. |
 
 ## Quick start
@@ -430,6 +431,14 @@ Have an idea? [Open an issue](https://github.com/sigachev/finmates-charts/issues
 ## Building with an AI assistant
 
 [AGENTS.md](AGENTS.md) is a short working map for coding agents (Claude Code, Cursor, Copilot and others): which package does what, the exact names of the API, how to add an indicator, a drawing tool or your own layer, and the rules of the repo. Point your assistant at it before asking it to build on Finmates Charts.
+
+Agents that speak MCP can also ask the library directly. [`packages/mcp`](packages/mcp) is a one-file server with eight read-only tools: list the indicators and get one's inputs, list the drawing tools and chart patterns, the chart types and the parts an app can hide, read the guide by topic, fetch example code, or search all of it.
+
+```bash
+claude mcp add finmates-charts -- node /absolute/path/to/finmates-charts/packages/mcp/server.mjs
+```
+
+Other clients take the same command in their MCP settings; see the [server's README](packages/mcp/README.md).
 
 ## Contributing
 
