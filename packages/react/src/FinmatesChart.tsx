@@ -196,6 +196,7 @@ const RANGES: { id: string; title: string; days: number | null }[] = [
 ];
 /** The line of the simple view: green above the first price on screen, red below it. */
 const SIMPLE_LINE: SeriesKind = 'baseline';
+const LINE_TYPES = new Set<SeriesKind>(['line', 'area', 'stepLine', 'lineMarkers', 'baseline']);
 const SIMPLE_LINE_TITLE = 'Line: green above where the period started, red below';
 /** The shorter list of the simple view. */
 const SIMPLE_RANGES: typeof RANGES = [
@@ -567,6 +568,14 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     /** A date range waiting for its bars to load: start time, or null for everything. */
     const pendingRange = useRef<{ from: number | null; to?: number } | undefined>(undefined);
     const simple = (props.mode ?? 'advanced') === 'simple';
+    const lineType = LINE_TYPES.has(chartType);
+    // Simple view: only the lines across (prices), and where the period started is marked on the line chart.
+    const baseMark = useRef(false);
+    baseMark.current = simple && chartType === 'baseline';
+    useEffect(() => {
+        chart?.configure({ grid: simple ? 'horizontal' : true });
+    }, [chart, simple]);
+    useEffect(() => chart?.invalidate(), [chart, simple, chartType]);
     const on = (f: ChartFeature) => featureOn(props.features, f);
     const [barWidth, setBarWidth] = useState(1200);
     useEffect(() => {
@@ -634,6 +643,40 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const replayCtl = new ReplayController(c, price, feed);
         const marks = new MarksLayer(c);
         parts.current = { price, volume: vol, feed, indicators, drawings, lines, signals, replay: replayCtl, marks };
+        // Where the period started: a dotted line across with its price at the left (simple line chart).
+        c.mainPane.addLayer({
+            draw(v) {
+                if (!baseMark.current || price.type !== 'baseline') return;
+                const base = isFinite(price.options.basePrice) ? price.options.basePrice : v.ps.base;
+                const y = v.ps.priceToY(base);
+                if (!isFinite(y) || y < v.top + 4 || y > v.bottom - 4) return;
+                const { ctx, theme } = v;
+                ctx.save();
+                ctx.strokeStyle = theme.textMuted;
+                ctx.lineWidth = 1;
+                ctx.setLineDash([1, 4]);
+                ctx.beginPath();
+                ctx.moveTo(0, Math.round(y) + 0.5);
+                ctx.lineTo(v.width, Math.round(y) + 0.5);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                const text = v.ps.format(base);
+                ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
+                const w = ctx.measureText(text).width + 12;
+                const h = theme.fontSize + 8;
+                ctx.fillStyle = theme.labelBackground;
+                ctx.globalAlpha = 0.85;
+                ctx.beginPath();
+                ctx.roundRect(4, y - h / 2, w, h, 4);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = theme.labelText;
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(text, 10, y + 0.5);
+                ctx.restore();
+            },
+        });
         if (init?.indicators?.length) indicators.load(init.indicators);
         else for (const d of props.defaultIndicators ?? []) indicators.add(d.type, d.inputs);
         drawings.load(drawingsBySymbol.current[symbol] ?? []);
@@ -701,8 +744,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         if (!chart || !parts.current) return;
         chart.configure({ theme: t });
         const { price, volume: vol } = parts.current;
-        const up = withAlpha(t.up, 0.4);
-        const down = withAlpha(t.down, 0.4);
+        // Under candles the volume bars take the candle's colour; under a line they are one quiet colour.
+        const calm = withAlpha(t.textMuted, 0.3);
+        const up = lineType ? calm : withAlpha(t.up, 0.4);
+        const down = lineType ? calm : withAlpha(t.down, 0.4);
         const point = (b: SeriesPoint): SeriesPoint => ('close' in b ? { time: b.time, value: b.volume ?? 0, color: b.close >= b.open ? up : down } : { time: b.time, value: 0 });
         const bars = () => (price.priceAction ? price.getDisplayData() : price.getData());
         vol.setPoints(bars().map(point));
@@ -715,7 +760,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
             while (i > 0 && all[i - 1].time >= from) i--;
             vol.replaceFrom(from, all.slice(i).map(point));
         });
-    }, [chart, t]);
+    }, [chart, t, lineType]);
 
     useEffect(() => {
         const l = parts.current?.lines;
@@ -1231,7 +1276,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
     const typeDef = CHART_TYPES.find((c) => c.type === chartType)!;
     const canShare = !!props.onShare && on('share');
     const canSwitchView = !!props.onModeChange && on('viewSwitch');
-    const lineLike = chartType === 'line' || chartType === 'area' || chartType === 'stepLine' || chartType === 'lineMarkers' || chartType === 'baseline';
+    const lineLike = lineType;
     const toolsIn = (g: ToolDef['group']) => TOOLS.filter((x) => x.group === g);
 
     return (
@@ -1242,22 +1287,14 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         >
             {toolbar && simple && (
                 <div className="fmc-top fmc-top-simple" role="toolbar" aria-label="Chart toolbar">
-                    {on('dateRanges') &&
-                        SIMPLE_RANGES.map((r) => (
-                            <button key={r.id} type="button" className={`fmc-btn${range === r.id ? ' fmc-on' : ''}`} title={r.title} aria-pressed={range === r.id} onClick={() => showRange(r)}>
-                                {r.id}
-                            </button>
-                        ))}
-                    <span className="fmc-grow" />
                     {on('chartTypes') && (
                         <>
-                            <span className="fmc-wide">
-                                <IconButton icon="candles" title="Candles" on={!lineLike} onClick={() => setChartType('candles')} />
+                            <span className="fmc-seg fmc-wide">
                                 <IconButton icon="area" title={SIMPLE_LINE_TITLE} on={lineLike} onClick={() => setChartType(SIMPLE_LINE)} />
-                                {(canSignal || canAlert || canShare) && <span className="fmc-sep" />}
+                                <IconButton icon="candles" title="Candles" on={!lineLike} onClick={() => setChartType('candles')} />
                             </span>
                             {/* Narrow screens: one button that switches between the two. */}
-                            <span className="fmc-narrow">
+                            <span className="fmc-seg fmc-narrow">
                                 <IconButton icon={lineLike ? 'area' : 'candles'} title={lineLike ? 'Line. Switch to candles' : 'Candles. Switch to a line'} onClick={() => setChartType(lineLike ? 'candles' : SIMPLE_LINE)} />
                             </span>
                         </>
@@ -1265,6 +1302,25 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                     {canSignal && <IconButton icon="signal" title="New signal" on={!!draft} onClick={() => (draft ? setDraft(null) : startSignal())} />}
                     {canAlert && <IconButton icon="bell" title="Add alert" onClick={(e) => openMenu('alert', e)} />}
                     {canShare && <IconButton icon="share" title="Share this chart" onClick={() => void share()} />}
+                    <span className="fmc-grow" />
+                    {(on('dateRanges') || on('scaleSwitches')) && (
+                        <span className="fmc-seg">
+                            {on('dateRanges') &&
+                                SIMPLE_RANGES.map((r) => (
+                                    <button key={r.id} type="button" className={`fmc-btn${range === r.id ? ' fmc-on' : ''}`} title={r.title} aria-pressed={range === r.id} onClick={() => showRange(r)}>
+                                        {r.id}
+                                    </button>
+                                ))}
+                            {on('scaleSwitches') && (
+                                <span className="fmc-wide">
+                                    {on('dateRanges') && <span className="fmc-seg-sep" />}
+                                    <button type="button" className={`fmc-btn${scaleMode === 'log' ? ' fmc-on' : ''}`} title="Logarithmic scale: equal moves in percent look the same size" aria-pressed={scaleMode === 'log'} onClick={() => setScaleMode((m) => (m === 'log' ? 'normal' : 'log'))}>
+                                        Log
+                                    </button>
+                                </span>
+                            )}
+                        </span>
+                    )}
                     <span className="fmc-pin">
                         {canSwitchView && (
                             <button type="button" className="fmc-btn fmc-outline fmc-hide-sm" title="Indicators, drawing tools and every interval" onClick={() => props.onModeChange?.('advanced')}>
@@ -1709,7 +1765,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             <div className="fmc-group">Chart</div>
                             <MenuItem
                                 label="Grid lines"
-                                on={chart?.options.grid}
+                                on={!!chart?.options.grid}
                                 onClick={() => {
                                     chart?.configure({ grid: !chart.options.grid });
                                     bump();

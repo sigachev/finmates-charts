@@ -145,7 +145,7 @@ The toolbars, menus and dialogs take their colors from the same theme.
 
 <p align="center"><img src="docs/images/simple-view.png" alt="The simple view: five date ranges, candles or line, alert, signal and share buttons, and a line that is green above the period's start and red below" width="900"></p>
 
-Not every visitor wants sixty drawing tools. `mode="simple"` shows a short toolbar: five date ranges, candles or a line, and the buttons you wired up (signal, alert, share). `mode="advanced"` shows everything. It is the same chart behind both, so switching reloads nothing and what was drawn stays on screen.
+Not every visitor wants sixty drawing tools. `mode="simple"` shows a short toolbar in grouped pill buttons: a line or candles, the buttons you wired up (signal, alert, share), five date ranges and a log switch. The chart itself is quieter too: only the price grid lines, one calm colour for volume under a line, and a dotted line with a label where the period started. `mode="advanced"` shows everything. It is the same chart behind both, so switching reloads nothing and what was drawn stays on screen.
 
 ```tsx
 const [mode, setMode] = useState<'simple' | 'advanced'>('simple');

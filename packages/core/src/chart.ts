@@ -15,7 +15,8 @@ export interface ChartSettings {
     timeAxisHeight: number;
     minPriceAxisWidth: number;
     crosshair: 'magnet' | 'free' | 'hidden';
-    grid: boolean;
+    /** true: lines both ways; 'horizontal' or 'vertical': only those; false: none. */
+    grid: boolean | 'horizontal' | 'vertical';
     /** Wheel zooms (true) or scrolls (false). */
     wheelZoom: boolean;
     /** false: the wheel is left to the page (charts inside a scrolling page). */
@@ -680,12 +681,12 @@ export class Chart extends Emitter<ChartEvents> {
                 ctx.strokeStyle = t.grid;
                 ctx.lineWidth = 1 / dpr;
                 ctx.beginPath();
-                for (const m of marks) {
+                for (const m of this.options.grid === 'horizontal' ? [] : marks) {
                     const x = crisp(ts.indexToX(m.index), dpr);
                     ctx.moveTo(x, pane.top);
                     ctx.lineTo(x, pane.top + pane.height);
                 }
-                for (const price of pane.priceAxis.ticks()) {
+                for (const price of this.options.grid === 'vertical' ? [] : pane.priceAxis.ticks()) {
                     const y = crisp(pane.priceAxis.priceToY(price), dpr);
                     ctx.moveTo(0, y);
                     ctx.lineTo(plotW, y);
@@ -930,7 +931,7 @@ export class Chart extends Emitter<ChartEvents> {
         const h = this.options.theme.fontSize + 8;
         const cy = Math.max(top + h / 2, Math.min(bottom - h / 2, y));
         ctx.fillStyle = bg;
-        roundRect(ctx, x0 + 1, cy - h / 2, this.priceAxisWidth - 2, h, 3);
+        roundRect(ctx, x0 + 1, cy - h / 2, this.priceAxisWidth - 2, h, 4);
         ctx.fill();
         ctx.fillStyle = fg;
         ctx.textAlign = 'left';

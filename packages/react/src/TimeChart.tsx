@@ -86,7 +86,7 @@ export interface TimeChartProps {
     to?: Time;
     /** true: the reader can drag and pinch to move around. Default false: a fixed view that shows everything. */
     interactive?: boolean;
-    grid?: boolean;
+    grid?: boolean | 'horizontal' | 'vertical';
     /** Called with what is under the pointer, and with null when it leaves. */
     onHover?: (hover: TimeChartHover | null) => void;
     /** Read out to screen readers, e.g. "Portfolio value, last 12 months". */

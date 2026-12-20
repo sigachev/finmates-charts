@@ -41,6 +41,14 @@ export const CSS = `
 .fmc-wide{display:inline-flex;align-items:center;gap:2px}
 .fmc-narrow{display:none}
 .fmc-btn.fmc-outline{border:1px solid var(--fmc-border);margin:0 4px;font-size:12px;height:26px}
+.fmc-top-simple{height:48px;padding:0 10px;gap:6px;border-bottom:0}
+.fmc-top-simple .fmc-pin{right:-10px;margin-right:-10px;padding-right:10px}
+.fmc-seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--fmc-hover)}
+.fmc-seg .fmc-btn{height:28px;min-width:34px;padding:0 10px;border-radius:7px;font-weight:600;color:var(--fmc-muted)}
+.fmc-seg .fmc-btn:hover{background:transparent;color:var(--fmc-text)}
+.fmc-seg .fmc-btn[aria-pressed=true],.fmc-seg .fmc-btn.fmc-on{background:var(--fmc-bg);color:var(--fmc-text);box-shadow:0 1px 2px rgba(0,0,0,.16)}
+.fmc-seg-sep{width:1px;height:16px;background:var(--fmc-border);margin:0 3px}
+.fmc-seg.fmc-narrow{display:none}
 .fmc-body{display:flex;flex:1;min-height:0}
 .fmc-left{display:flex;flex-direction:column;gap:2px;width:44px;padding:6px 4px;border-right:1px solid var(--fmc-border);flex:none;overflow-y:auto;scrollbar-width:none}
 .fmc-plot{position:relative;flex:1;min-width:0}
@@ -121,7 +129,7 @@ export const CSS = `
 .fmc-kbd{display:inline-block;min-width:20px;padding:1px 5px;border:1px solid var(--fmc-border);border-radius:4px;font-size:11px;text-align:center;color:var(--fmc-muted)}
 .fmc-up{color:var(--fmc-up)}
 .fmc-down{color:var(--fmc-down)}
-@media (max-width:640px){.fmc-wide{display:none}.fmc-narrow{display:inline-flex}.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}.fmc-signal{position:static;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;flex:none;padding:10px}}
+@media (max-width:640px){.fmc-top-simple{padding:0 6px;gap:2px}.fmc-seg.fmc-narrow{display:inline-flex}.fmc-seg .fmc-btn{min-width:28px;padding:0 5px}.fmc-top-simple .fmc-pin{right:-6px;margin-right:-6px;padding:0 6px 0 0}.fmc-wide{display:none}.fmc-narrow{display:inline-flex}.fmc-left{display:none}.fmc-hide-sm{display:none}.fmc-show-sm{display:inline}.fmc-signal{position:static;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;flex:none;padding:10px}}
 `;
 
 let injected = false;
