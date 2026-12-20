@@ -493,6 +493,18 @@ test.describe('more tools and settings', () => {
         await plot.hover({ position: { x: 300, y: 200 } });
         await page.keyboard.press('Alt+KeyT');
         expect(await page.evaluate(() => (window as any).fm.drawings.tool ?? null)).toBeNull();
+        // A drawing that is already on the chart is shown, and a click or Delete leaves it alone.
+        const at = await page.evaluate(() => {
+            const { chart, price, drawings } = (window as any).fm;
+            const last = price.lastPoint();
+            drawings.add('horizontalLine', [{ time: last.time, price: last.close }]);
+            return { y: chart.mainPane.priceAxis.priceToY(last.close) };
+        });
+        await plot.click({ position: { x: 300, y: at.y } });
+        expect(await page.evaluate(() => (window as any).fm.drawings.selected ?? null)).toBeNull();
+        await page.keyboard.press('Delete');
+        expect(await page.evaluate(() => (window as any).fm.drawings.list.length)).toBe(1);
+        await expect(page.getByRole('toolbar', { name: 'Drawing', exact: true })).toHaveCount(0);
 
         // Simple view: ranges and chart type can go too.
         await open(page, '?fresh&view=simple&off=dateRanges,chartTypes,expand,viewSwitch');

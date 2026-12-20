@@ -1214,6 +1214,10 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
         const r = (simple ? SIMPLE_RANGES : RANGES).find((x) => x.id === props.defaultRange);
         if (r) showRange(r);
     }, [chart]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Without drawing tools, the drawings already on the chart are only shown.
+    useEffect(() => {
+        if (parts.current) parts.current.drawings.viewOnly = !drawTools;
+    }, [chart, drawTools]);
     // The simple view has no drawing tools: put down the one in hand.
     useEffect(() => {
         if (simple && tool) pickTool(null);

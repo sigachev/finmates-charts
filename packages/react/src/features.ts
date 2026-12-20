@@ -52,7 +52,7 @@ export const CHART_FEATURES: { id: ChartFeature; label: string; covers: string }
     { id: 'share', label: 'Share', covers: 'The share button (needs onShare).' },
     { id: 'viewSwitch', label: 'Simple / Advanced', covers: 'The button that switches the view (needs onModeChange).' },
     { id: 'expand', label: 'Large view', covers: 'The expand and full screen buttons.' },
-    { id: 'drawingTools', label: 'Drawing tools', covers: 'The drawing toolbar on the left, its keyboard shortcuts and the drawing items of the right-click menu.' },
+    { id: 'drawingTools', label: 'Drawing tools', covers: 'The drawing toolbar on the left, its keyboard shortcuts and the drawing items of the right-click menu. Off: drawings already on the chart are shown and can\'t be changed.' },
     { id: 'dateRanges', label: 'Date ranges', covers: 'The 1D, 1M, 1Y... buttons.' },
     { id: 'scaleSwitches', label: 'Scale switches', covers: 'The %, log and auto buttons under the chart.' },
     { id: 'legend', label: 'Legend', covers: 'The symbol, prices and indicator rows at the top left of the chart.' },

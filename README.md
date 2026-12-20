@@ -170,7 +170,8 @@ In the simple view the line is green where the price is above the first price on
 <FinmatesChart datafeed={datafeed} symbol="BTC" onShare={({ picture, state, view }) => save({ picture, state, view })} />
 
 // later, for the reader
-<FinmatesChart datafeed={datafeed} symbol={saved.state.symbol} initialState={saved.state} initialView={saved.view} mode="simple" />
+<FinmatesChart datafeed={datafeed} symbol={saved.state.symbol} initialState={saved.state} initialView={saved.view}
+    mode="simple" features={{ drawingTools: false }} />   // drawings are shown, the reader can't change them
 ```
 
 ### Show only what you need

@@ -45,6 +45,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     private placing: Drawing | null = null;
     private hoverId: string | null = null;
     private selectedId: string | null = null;
+    private showOnly = false;
     private layers = new Map<Pane, PaneLayer>();
     private detach: () => void;
     private unsub: (() => void)[] = [];
@@ -59,18 +60,32 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         super();
         this.history = new UndoStack<Drawing[]>((s) => this.replace(s, false));
         this.detach = chart.addInteractionHandler({
-            pointerDown: (p) => this.onDown(p),
-            pointerMove: (p, dragging) => this.onMove(p, dragging),
-            pointerUp: (p) => this.onUp(p),
-            cursor: (p) => this.cursor(p),
-            doubleClick: (p) => this.onDoubleClick(p),
-            keyDown: (e) => this.onKey(e),
+            pointerDown: (p) => !this.viewOnly && this.onDown(p),
+            pointerMove: (p, dragging) => (this.viewOnly ? undefined : this.onMove(p, dragging)),
+            pointerUp: (p) => (this.viewOnly ? undefined : this.onUp(p)),
+            cursor: (p) => (this.viewOnly ? undefined : this.cursor(p)),
+            doubleClick: (p) => !this.viewOnly && this.onDoubleClick(p),
+            keyDown: (e) => !this.viewOnly && this.onKey(e),
         });
         this.unsub.push(chart.on('layoutChange', () => this.syncPrimitives()));
         this.syncPrimitives();
     }
 
     // ---------- public API ----------
+
+    /** Drawings are shown, and clicks, drags and keys leave them alone (a chart shown to a reader). */
+    get viewOnly(): boolean {
+        return this.showOnly;
+    }
+    set viewOnly(on: boolean) {
+        if (on === this.showOnly) return;
+        this.showOnly = on;
+        if (on) {
+            this.cancelPlacing();
+            this.setTool(null);
+            this.select(null);
+        }
+    }
 
     get list(): readonly Drawing[] {
         return this.drawings;
