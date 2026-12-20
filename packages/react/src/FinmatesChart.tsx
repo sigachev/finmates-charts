@@ -494,7 +494,7 @@ function ContextMenu({
         );
     return (
         <>
-            {indicator && (
+            {indicator && canIndicators && (
                 <>
                     <div className="fmc-group">{indicator.def.name}</div>
                     <MenuItem icon={Icons.gear} label="Settings" onClick={run(() => actions.indicator('settings', indicator.uid))} />
@@ -1413,6 +1413,7 @@ export const FinmatesChart = forwardRef<FinmatesChartHandle, FinmatesChartProps>
                             onRemoveCompare={(sym) => setCompare((c) => c.filter((x) => x !== sym))}
                             exchange={status?.symbol?.exchange}
                             onSettings={(uid) => setDialog({ kind: 'indicatorSettings', uid })}
+                            fixed={!on('indicators')}
                         />
                     )}
                     {status?.loading && !parts.current?.price.getData().length && <div className="fmc-status">Loading…</div>}

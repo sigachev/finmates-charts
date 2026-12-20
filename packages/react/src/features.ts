@@ -37,7 +37,7 @@ export const CHART_FEATURES: { id: ChartFeature; label: string; covers: string }
     { id: 'intervals', label: 'Intervals', covers: 'The bar length buttons and the list of more intervals.' },
     { id: 'chartTypes', label: 'Chart types', covers: 'The chart type menu; in the simple view the candles and line buttons.' },
     { id: 'compare', label: 'Compare', covers: 'Adding other symbols to the chart.' },
-    { id: 'indicators', label: 'Indicators', covers: 'The Indicators button and dialog, and "Remove all indicators".' },
+    { id: 'indicators', label: 'Indicators', covers: 'The Indicators button and dialog, the hide, settings and remove buttons on legend rows, and the indicator items of the right-click menu. Off: indicators already on the chart are shown as they are.' },
     { id: 'indicatorSets', label: 'Indicator sets', covers: 'Saving and loading named sets of indicators.' },
     { id: 'undoRedo', label: 'Undo and redo', covers: 'The undo and redo buttons for drawings.' },
     { id: 'goToDate', label: 'Go to date', covers: 'The calendar button.' },

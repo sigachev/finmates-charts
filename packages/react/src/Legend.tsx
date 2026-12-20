@@ -11,12 +11,14 @@ interface Props {
     interval: string;
     exchange?: string;
     onSettings: (uid: string) => void;
+    /** Values only: no hide, settings or remove buttons on indicator rows. */
+    fixed?: boolean;
     compare?: { symbol: string; color: string; series: Series }[];
     onRemoveCompare?: (symbol: string) => void;
 }
 
 /** Symbol, OHLC and indicator values at the crosshair (or the last bar), one block per pane. */
-export function Legend({ chart, price, indicators, title, interval, exchange, onSettings, compare = [], onRemoveCompare }: Props) {
+export function Legend({ chart, price, indicators, title, interval, exchange, onSettings, fixed, compare = [], onRemoveCompare }: Props) {
     const [index, setIndex] = useState<number | null>(null);
     const [, setTick] = useState(0);
 
@@ -68,11 +70,13 @@ export function Legend({ chart, price, indicators, title, interval, exchange, on
                                 {isFinite(v.value) ? (Math.abs(v.value) >= 1e5 ? formatVolume(v.value) : pane === chart.mainPane ? fmt(v.value) : v.value.toFixed(ind.def.precision ?? 2)) : '—'}
                             </span>
                         ))}
+                    {!fixed && (
                     <span className="fmc-lbtns">
                         <IconButton icon={ind.visible ? 'eye' : 'eyeOff'} title={ind.visible ? 'Hide' : 'Show'} onClick={() => indicators.update(ind.uid, { visible: !ind.visible })} />
                         <IconButton icon="gear" title="Settings" onClick={() => onSettings(ind.uid)} />
                         <IconButton icon="close" title="Remove" onClick={() => indicators.remove(ind.uid)} />
                     </span>
+                    )}
                 </div>
             );
         });

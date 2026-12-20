@@ -506,6 +506,12 @@ test.describe('more tools and settings', () => {
         expect(await page.evaluate(() => (window as any).fm.drawings.list.length)).toBe(1);
         await expect(page.getByRole('toolbar', { name: 'Drawing', exact: true })).toHaveCount(0);
 
+        // Indicators off: the rows of the legend show values and have no buttons.
+        await open(page, '?fresh&off=indicators');
+        await expect(page.locator('.fmc-legend', { hasText: 'RSI' })).toBeVisible();
+        await expect(page.locator('.fmc-legend .fmc-lbtns')).toHaveCount(0);
+        await expect(page.getByRole('toolbar', { name: 'Chart toolbar' }).getByRole('button', { name: 'Indicators' })).toHaveCount(0);
+
         // Simple view: ranges and chart type can go too.
         await open(page, '?fresh&view=simple&off=dateRanges,chartTypes,expand,viewSwitch');
         const simple = page.getByRole('toolbar', { name: 'Chart toolbar' });
