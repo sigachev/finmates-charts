@@ -3,7 +3,7 @@ import { Pane, type PaneLayer, type PaneView } from './pane';
 import { formatPrice, formatVolume, niceStep, type PriceAxis } from './priceAxis';
 import { crisp, renderSeries, setLineStyle } from './renderers';
 import { Series, type SeriesChange, type SeriesPoint } from './series';
-import { formatCrosshairTime, parts, timeMarks, type TimeZoneMode } from './timeLabels';
+import { formatCrosshairTime, parts, timeMarks, valueMarks, type TimeZoneMode } from './timeLabels';
 import { TimeAxis } from './timeAxis';
 import { darkTheme, type ChartTheme, type PriceAxisMode, type Time } from './types';
 
@@ -29,6 +29,11 @@ export interface ChartSettings {
     scroll: boolean;
     /** Always shows all the data across the full width (small charts with a fixed view). */
     fitAll: boolean;
+    /**
+     * The x axis shows numbers instead of dates: the points' `time` is then any rising number (a price, a
+     * strike) and this turns it into the label. For charts by price: liquidity or trades at each price, a payoff.
+     */
+    xFormat: ((value: number) => string) | null;
     /** Time left in the current bar, under the last price on the axis. */
     countdown: boolean;
     /** Marks the highest and lowest visible prices. */
@@ -163,6 +168,7 @@ export class Chart extends Emitter<ChartEvents> {
             wheel: true,
             scroll: true,
             fitAll: false,
+            xFormat: null,
             countdown: false,
             highLow: false,
             dayBreaks: false,
@@ -670,7 +676,12 @@ export class Chart extends Emitter<ChartEvents> {
         this.base.dataset.bg = t.background;
 
         const { from, to: lastVisible } = ts.barWindow();
-        const marks = ts.count ? timeMarks(ts.getTimes(), Math.max(0, from - 1), lastVisible, (i) => ts.indexToX(i), this.options.timeZone) : [];
+        const xFormat = this.options.xFormat;
+        const marks = !ts.count
+            ? []
+            : xFormat
+              ? valueMarks(ts.getTimes(), from, lastVisible, ts.pxPerBar, xFormat)
+              : timeMarks(ts.getTimes(), Math.max(0, from - 1), lastVisible, (i) => ts.indexToX(i), this.options.timeZone);
         const { to } = this.drawRange();
 
         for (const pane of this.panes) {
@@ -1051,7 +1062,8 @@ export class Chart extends Emitter<ChartEvents> {
             }
         }
         if (ts.count) {
-            const label = formatCrosshairTime(ts.timeOfIndex(index), ts.intervalSeconds, this.options.timeZone);
+            const at = ts.timeOfIndex(index);
+            const label = this.options.xFormat ? this.options.xFormat(at) : formatCrosshairTime(at, ts.intervalSeconds, this.options.timeZone);
             const w = ctx.measureText(label).width + 16;
             const lx = Math.max(0, Math.min(ts.width - w, x - w / 2));
             ctx.fillStyle = t.labelBackground;

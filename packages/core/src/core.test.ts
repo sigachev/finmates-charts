@@ -3,7 +3,7 @@ import { PriceAxis, niceStep } from './priceAxis';
 import { aggregateBars, baseResolutionFor, bucketStart, normalizeResolution, resolutionLabel, resolutionSeconds } from './resolution';
 import { Series, heikinAshi } from './series';
 import { TimeAxis } from './timeAxis';
-import { timeMarks } from './timeLabels';
+import { timeMarks, valueMarks } from './timeLabels';
 import { UndoStack } from './history';
 import { DataController } from './datafeed';
 import type { Bar } from './types';
@@ -278,5 +278,18 @@ describe('data controller', () => {
         await dc.load('X', '4h');
         // Buckets 00:00 (partial, left out), 04:00, 08:00, 12:00.
         expect(s.getData().map((b) => new Date(b.time * 1000).getUTCHours())).toEqual([4, 8, 12]);
+    });
+});
+
+describe('valueMarks', () => {
+    it('labels every n-th point with the given format, keeping the spacing', () => {
+        const prices = Array.from({ length: 40 }, (_, i) => 1000 + i * 10);
+        const marks = valueMarks(prices, 0, 39, 20, (v) => `$${v}`, 80);
+        expect(marks.map((m) => m.index)).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 32, 36]);
+        expect(marks[1].label).toBe('$1040');
+    });
+    it('keeps labels on the same points when the view starts mid-way', () => {
+        const prices = Array.from({ length: 40 }, (_, i) => i);
+        expect(valueMarks(prices, 5, 20, 20, String, 80).map((m) => m.index)).toEqual([8, 12, 16, 20]);
     });
 });

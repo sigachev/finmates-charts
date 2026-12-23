@@ -278,6 +278,18 @@ Marks put an event on the line: a deposit, a withdrawal, a trade, a news item. E
 
 Series types are the same as the big chart (`line`, `area`, `stepLine`, `histogram`, `baseline`, `candles`...). A `baseline` series is green above its `basePrice` and red below; without one, the base is the first value on screen. Series with different dates line up on one time axis. By default the view is fixed and shows everything, and the page scrolls normally over it (wheel and touch); `interactive` lets the reader drag and pinch.
 
+### Charts by price
+
+Some charts have a price, not a date, along the bottom: liquidity at each price in a pool, trades at each price, an option payoff. Give `xFormat` and put the price in each point's `time` (rising):
+
+```tsx
+<TimeChart
+    xFormat={(p) => p.toFixed(0)}                                          // labels the x axis and the pointer
+    format={(v) => `$${Math.round(v).toLocaleString('en-US')}`}
+    series={[{ id: 'liquidity', type: 'histogram', data: buckets }]}       // [{ time: price, value, color? }]
+/>
+```
+
 ### Sparklines for lists
 
 ```tsx

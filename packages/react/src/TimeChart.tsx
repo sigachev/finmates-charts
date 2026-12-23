@@ -84,6 +84,11 @@ export interface TimeChartProps {
     /** Only this part of the data is shown (the rest stays loaded). Default: everything. */
     from?: Time;
     to?: Time;
+    /**
+     * Charts by price instead of time: each point's `time` is the price (any rising number) and this labels the
+     * x axis and the pointer. Liquidity at each price, trades at each price, a payoff. Default: dates.
+     */
+    xFormat?: (value: number) => string;
     /** true: the reader can drag and pinch to move around. Default false: a fixed view that shows everything. */
     interactive?: boolean;
     grid?: boolean | 'horizontal' | 'vertical';
@@ -138,6 +143,7 @@ export function TimeChart({
     from,
     to,
     interactive = false,
+    xFormat,
     grid = true,
     onHover,
     label,
@@ -257,6 +263,14 @@ export function TimeChart({
     useEffect(() => {
         chartRef.current?.configure({ theme: t, timeZone, interval, grid, scroll: interactive, fitAll: !interactive });
     }, [t, timeZone, interval, grid, interactive]);
+
+    // The newest `xFormat` is always used; only having one or not changes the chart.
+    const xFormatRef = useRef(xFormat);
+    xFormatRef.current = xFormat;
+    const hasXFormat = !!xFormat;
+    useEffect(() => {
+        chartRef.current?.configure({ xFormat: hasXFormat ? (v: number) => (xFormatRef.current ? xFormatRef.current(v) : String(v)) : null });
+    }, [hasXFormat]);
 
     // The newest `format` is always used, without redoing anything when an inline function changes identity.
     const formatRef = useRef(format);

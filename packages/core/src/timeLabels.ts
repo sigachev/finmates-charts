@@ -96,6 +96,19 @@ export function timeMarks(
     return placed.sort((a, b) => a.x - b.x).map((p) => p.mark);
 }
 
+/**
+ * Labels for an x axis that shows numbers, not dates (see `xFormat`): every n-th point, counted from the
+ * first one so the labels stay put while the view moves, at least `minSpacing` px apart.
+ */
+export function valueMarks(values: readonly number[], from: number, to: number, pxPerBar: number, format: (value: number) => string, minSpacing = 80): AxisTick[] {
+    const step = Math.max(1, Math.ceil(minSpacing / Math.max(pxPerBar, 1e-6)));
+    const out: AxisTick[] = [];
+    for (let i = Math.ceil(Math.max(0, from) / step) * step; i <= to && i < values.length; i += step) {
+        out.push({ index: i, weight: 0, label: format(values[i]) });
+    }
+    return out;
+}
+
 /** Full date and time for the crosshair label. */
 export function formatCrosshairTime(time: Time, intervalSeconds: number, tz: TimeZoneMode): string {
     const p = parts(time, tz);

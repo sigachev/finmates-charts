@@ -42,6 +42,7 @@ Dependencies point one way: react → drawings, indicators, crypto → core. Cor
 | Green above a level, red below | series type `baseline` (`basePrice`; without it, the first value on screen) |
 | A Uniswap range on the chart | `RangeBand` (`mode: 'position'` fixed, `'plan'` draggable) |
 | Liquidity or volume by price | `PriceProfile` |
+| Bars or a line with a price on the x axis (liquidity at each price, a payoff) | `<TimeChart xFormat={(p) => p.toFixed(2)}>`: each point's `time` is the price |
 | Anything else drawn on the chart | your own `PaneLayer` (see below) |
 | An AI agent that needs to know what the library has | the MCP server in `packages/mcp` (see below) |
 
@@ -233,6 +234,7 @@ A change is done when typecheck, tests, build, both checks and the browser tests
 ## Things that catch people out
 
 - Times are seconds, not milliseconds.
+- With `xFormat` (chart setting and `<TimeChart>` prop) the x axis is numbers, not dates: `time` holds the price (rising), and `xFormat` labels the axis and the pointer.
 - `loadBars` returns bars oldest first, and only bars with `time < to`.
 - The first series added to a chart (or the one given to `setMainSeries`) defines the time axis. Other series are aligned to its bars.
 - Renko, line break, Kagi, point & figure and range charts don't have one bar per time step. Use `series.getDisplayData()` for what is drawn and `series.getData()` for the real bars.
