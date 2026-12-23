@@ -12,6 +12,8 @@ export interface InputDef {
     max?: number;
     step?: number;
     options?: string[];
+    /** A number of bars to look back (sets how much history live updates recompute). */
+    lookback?: boolean;
 }
 
 export interface PlotDef {
@@ -75,8 +77,13 @@ export interface IndicatorDefinition {
     /** Fixed scale range (oscillators) instead of auto-fit. */
     range?: { min: number; max: number };
     precision?: number;
-    /** Values plots shift forward by (Ichimoku). Indexed by plot id, in bars. */
-    offsets?: (inputs: Record<string, InputValue>) => Record<string, number>;
+    /**
+     * A running total from the first bar (OBV): recomputing only recent bars gives the same shape shifted
+     * by a constant, which live updates correct for.
+     */
+    cumulative?: boolean;
+    /** Bars of history a value needs to settle (defaults to 40x the largest length input, at least 300). */
+    warmup?: (inputs: Record<string, InputValue>) => number;
     compute(bars: Bar[], inputs: Record<string, InputValue>, ctx: ComputeContext): IndicatorResult;
 }
 

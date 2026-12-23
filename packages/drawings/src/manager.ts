@@ -1,6 +1,6 @@
-import { Emitter, UndoStack, formatPrice, type Chart, type ChartPointer, type Pane, type PanePrimitive, type PaneView, type Time } from '@finmates/charts-core';
+import { Emitter, UndoStack, formatPrice, type Chart, type ChartPointer, type Pane, type PaneLayer, type PaneView, type Time } from '@finmates/charts-core';
 import { TOOL_BY_TYPE } from './tools';
-import type { Anchor, DrawContext, Drawing, DrawingStyle, Pt, ToolDef } from './types';
+import type { Anchor, DrawContext, Drawing, DrawingStyle, Pt, ToolBar, ToolDef } from './types';
 
 const HIT = 6;
 const HANDLE = 5;
@@ -45,7 +45,8 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     private placing: Drawing | null = null;
     private hoverId: string | null = null;
     private selectedId: string | null = null;
-    private primitives = new Map<Pane, PanePrimitive>();
+    private showOnly = false;
+    private layers = new Map<Pane, PaneLayer>();
     private detach: () => void;
     private unsub: (() => void)[] = [];
     readonly history: UndoStack<Drawing[]>;
@@ -59,18 +60,32 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         super();
         this.history = new UndoStack<Drawing[]>((s) => this.replace(s, false));
         this.detach = chart.addInteractionHandler({
-            pointerDown: (p) => this.onDown(p),
-            pointerMove: (p, dragging) => this.onMove(p, dragging),
-            pointerUp: (p) => this.onUp(p),
-            cursor: (p) => this.cursor(p),
-            doubleClick: (p) => this.onDoubleClick(p),
-            keyDown: (e) => this.onKey(e),
+            pointerDown: (p) => !this.viewOnly && this.onDown(p),
+            pointerMove: (p, dragging) => (this.viewOnly ? undefined : this.onMove(p, dragging)),
+            pointerUp: (p) => (this.viewOnly ? undefined : this.onUp(p)),
+            cursor: (p) => (this.viewOnly ? undefined : this.cursor(p)),
+            doubleClick: (p) => !this.viewOnly && this.onDoubleClick(p),
+            keyDown: (e) => !this.viewOnly && this.onKey(e),
         });
         this.unsub.push(chart.on('layoutChange', () => this.syncPrimitives()));
         this.syncPrimitives();
     }
 
     // ---------- public API ----------
+
+    /** Drawings are shown, and clicks, drags and keys leave them alone (a chart shown to a reader). */
+    get viewOnly(): boolean {
+        return this.showOnly;
+    }
+    set viewOnly(on: boolean) {
+        if (on === this.showOnly) return;
+        this.showOnly = on;
+        if (on) {
+            this.cancelPlacing();
+            this.setTool(null);
+            this.select(null);
+        }
+    }
 
     get list(): readonly Drawing[] {
         return this.drawings;
@@ -139,7 +154,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     clone(id: string): Drawing | null {
         const d = this.find(id);
         if (!d) return null;
-        const interval = this.chart.timeScale.intervalSeconds;
+        const interval = this.chart.timeAxis.intervalSeconds;
         const copy: Drawing = { ...structuredClone(d), id: newId(), points: d.points.map((p) => ({ ...p, time: p.time + interval * 5 })) };
         this.commit('Clone drawing', () => this.drawings.push(copy));
         this.select(copy.id);
@@ -180,8 +195,8 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     destroy(): void {
         this.detach();
         this.unsub.forEach((u) => u());
-        for (const [pane, prim] of this.primitives) pane.detachPrimitive(prim);
-        this.primitives.clear();
+        for (const [pane, prim] of this.layers) pane.removeLayer(prim);
+        this.layers.clear();
         super.clear();
     }
 
@@ -224,27 +239,27 @@ export class DrawingManager extends Emitter<DrawingEvents> {
 
     private syncPrimitives(): void {
         const panes = this.chart.panes;
-        for (const [pane, prim] of this.primitives) {
-            if (!panes.includes(pane)) this.primitives.delete(pane);
+        for (const [pane, prim] of this.layers) {
+            if (!panes.includes(pane)) this.layers.delete(pane);
             else if (!this.drawings.some((d) => this.paneOf(d) === pane)) {
-                pane.detachPrimitive(prim);
-                this.primitives.delete(pane);
+                pane.removeLayer(prim);
+                this.layers.delete(pane);
             }
         }
         for (const d of this.drawings) {
             const pane = this.paneOf(d);
-            if (pane && !this.primitives.has(pane)) {
+            if (pane && !this.layers.has(pane)) {
                 const prim = this.primitiveFor(pane);
-                this.primitives.set(pane, prim);
-                pane.attachPrimitive(prim);
+                this.layers.set(pane, prim);
+                pane.addLayer(prim);
             }
         }
         if (this.placing) {
             const pane = this.paneOf(this.placing);
-            if (pane && !this.primitives.has(pane)) {
+            if (pane && !this.layers.has(pane)) {
                 const prim = this.primitiveFor(pane);
-                this.primitives.set(pane, prim);
-                pane.attachPrimitive(prim);
+                this.layers.set(pane, prim);
+                pane.addLayer(prim);
             }
         }
     }
@@ -253,7 +268,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         return this.chart.panes[d.pane];
     }
 
-    private primitiveFor(pane: Pane): PanePrimitive {
+    private primitiveFor(pane: Pane): PaneLayer {
         return {
             draw: (v) => {
                 for (const d of this.drawings) if (d.visible && this.paneOf(d) === pane && d !== this.dragged()) this.drawOne(d, v, false);
@@ -288,7 +303,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     }
 
     private context(d: Drawing, v: PaneView, selected: boolean): DrawContext {
-        const ts = this.chart.timeScale;
+        const ts = this.chart.timeAxis;
         return {
             ctx: v.ctx,
             pts: d.points.map((p) => this.toPt(p, v)),
@@ -301,11 +316,32 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             hovered: d.id === this.hoverId,
             priceAt: (y) => v.ps.yToPrice(y),
             formatPrice: (p) => v.ps.format(p),
-            barsBetween: (a, b) => Math.abs(ts.timeToIndex(b.time) - ts.timeToIndex(a.time)),
+            barsBetween: (a, b) => Math.abs(ts.indexOfTime(b.time) - ts.indexOfTime(a.time)),
             formatDuration,
             xOfTime: (t: Time) => this.chart.timeToX(t),
             yOfPrice: (p) => v.ps.priceToY(p),
+            bars: (from, to) => this.barsIn(from, to),
         };
+    }
+
+    /** Bars of the main series between two times (binary search, so tools can ask on every frame). */
+    private barsIn(from: Time, to: Time): ToolBar[] {
+        const data = this.chart.getMainSeries()?.getData() ?? [];
+        let lo = 0;
+        let hi = data.length;
+        while (lo < hi) {
+            const m = (lo + hi) >> 1;
+            if (data[m].time < from) lo = m + 1;
+            else hi = m;
+        }
+        const out: ToolBar[] = [];
+        for (let i = lo; i < data.length && data[i].time <= to; i++) {
+            const b = data[i] as { time: Time; open?: number; high?: number; low?: number; close?: number; value?: number; volume?: number };
+            const close = b.close ?? b.value;
+            if (close === undefined) continue;
+            out.push({ time: b.time, open: b.open ?? close, high: b.high ?? close, low: b.low ?? close, close, volume: b.volume ?? 0 });
+        }
+        return out;
     }
 
     private drawOne(d: Drawing, v: PaneView, selected: boolean): void {
@@ -336,12 +372,13 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         ctx.restore();
     }
 
-    private viewFor(pane: Pane): { ps: Pane['priceScale']; width: number; top: number; bottom: number } {
-        return { ps: pane.priceScale, width: this.chart.plotWidth, top: pane.top, bottom: pane.top + pane.height };
+    private viewFor(pane: Pane): { ps: Pane['priceAxis']; width: number; top: number; bottom: number } {
+        return { ps: pane.priceAxis, width: this.chart.plotWidth, top: pane.top, bottom: pane.top + pane.height };
     }
 
     /** Hit test: the topmost drawing under the pointer, and the handle index if on one. */
-    private hitTest(p: ChartPointer): { drawing: Drawing; handle: number } | null {
+    /** The drawing under the pointer (and the handle index when on one). */
+    drawingAt(p: ChartPointer): { drawing: Drawing; handle: number } | null {
         if (!p.pane) return null;
         const v = this.viewFor(p.pane);
         const y = p.y;
@@ -374,7 +411,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
 
     /** Pointer position as an anchor, snapped to the bar and (with the magnet) to its OHLC. */
     private anchorAt(p: ChartPointer, snap = true): Anchor {
-        const ts = this.chart.timeScale;
+        const ts = this.chart.timeAxis;
         const index = Math.round(p.index);
         let price = p.price;
         const mode = p.ctrl ? (this.magnet === 'off' ? 'strong' : 'off') : this.magnet;
@@ -382,7 +419,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         if (snap && mode !== 'off' && main && p.pane === this.chart.mainPane) {
             const bar = main.at(index);
             if (bar && 'open' in bar) {
-                const ps = p.pane.priceScale;
+                const ps = p.pane.priceAxis;
                 let best = price;
                 let bestDist = Infinity;
                 for (const v of [bar.open, bar.high, bar.low, bar.close]) {
@@ -395,7 +432,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
                 if (mode === 'strong' || bestDist < 20) price = best;
             }
         }
-        return { time: ts.indexToTime(index), price };
+        return { time: ts.timeOfIndex(index), price };
     }
 
     private paneIndex(p: ChartPointer): number {
@@ -410,9 +447,25 @@ export class DrawingManager extends Emitter<DrawingEvents> {
         }
     }
 
+    /** Ends a drawing with any number of points (polyline, path): double-click or Enter. */
+    private finishOpen(): boolean {
+        const d = this.placing;
+        if (!d || TOOL_BY_TYPE[d.type]?.points !== Infinity) return false;
+        // The last point follows the pointer, and a double-click adds the same spot twice.
+        const pts = d.points.filter((a, i) => i === 0 || a.time !== d.points[i - 1].time || a.price !== d.points[i - 1].price);
+        if (pts.length < 2) {
+            this.cancelPlacing();
+            return true;
+        }
+        d.points = pts;
+        this.drag = null;
+        this.finish(d, structuredClone(this.drawings));
+        return true;
+    }
+
     private finish(d: Drawing, before: Drawing[]): void {
         const tool = TOOL_BY_TYPE[d.type];
-        if (tool?.complete) d.points = tool.complete(d.points, { interval: this.chart.timeScale.intervalSeconds });
+        if (tool?.complete) d.points = tool.complete(d.points, { interval: this.chart.timeAxis.intervalSeconds });
         this.drawings.push(d);
         this.history.push('Add drawing', before, this.drawings);
         this.placing = null;
@@ -458,7 +511,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             this.chart.invalidateOverlay();
             return true;
         }
-        const hit = this.hitTest(p);
+        const hit = this.drawingAt(p);
         if (!hit) {
             this.select(null);
             return false;
@@ -471,7 +524,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             this.drag = {
                 kind: 'move',
                 drawing: hit.drawing,
-                startIndex: this.chart.timeScale.xToIndex(p.x),
+                startIndex: this.chart.timeAxis.xToIndex(p.x),
                 startPrice: p.price,
                 orig: hit.drawing.points.map((a) => ({ ...a })),
                 before,
@@ -482,10 +535,10 @@ export class DrawingManager extends Emitter<DrawingEvents> {
 
     private syncTemp(d: Drawing): void {
         const pane = this.paneOf(d);
-        if (pane && !this.primitives.has(pane)) {
+        if (pane && !this.layers.has(pane)) {
             const prim = this.primitiveFor(pane);
-            this.primitives.set(pane, prim);
-            pane.attachPrimitive(prim);
+            this.layers.set(pane, prim);
+            pane.addLayer(prim);
         }
     }
 
@@ -497,7 +550,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             return;
         }
         if (!drag || !dragging) {
-            const hit = this.tool ? null : this.hitTest(p);
+            const hit = this.tool ? null : this.drawingAt(p);
             const id = hit?.drawing.id ?? null;
             if (id !== this.hoverId) {
                 this.hoverId = id;
@@ -505,7 +558,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             }
             return;
         }
-        const ts = this.chart.timeScale;
+        const ts = this.chart.timeAxis;
         if (drag.kind === 'create') {
             drag.drawing.points.push(this.anchorAt(p, false));
         } else if (drag.kind === 'handle') {
@@ -518,14 +571,14 @@ export class DrawingManager extends Emitter<DrawingEvents> {
                 else {
                     // Moving the entry keeps target and stop at the same distance.
                     const dp = a.price - d.points[0].price;
-                    const dt = ts.timeToIndex(a.time) - ts.timeToIndex(d.points[0].time);
-                    d.points = d.points.map((q) => ({ time: ts.indexToTime(ts.timeToIndex(q.time) + dt), price: q.price + dp }));
+                    const dt = ts.indexOfTime(a.time) - ts.indexOfTime(d.points[0].time);
+                    d.points = d.points.map((q) => ({ time: ts.timeOfIndex(ts.indexOfTime(q.time) + dt), price: q.price + dp }));
                 }
             } else d.points[drag.handle] = a;
         } else {
             const di = Math.round(ts.xToIndex(p.x) - drag.startIndex);
             const dp = p.price - drag.startPrice;
-            drag.drawing.points = drag.orig.map((a) => ({ time: ts.indexToTime(ts.timeToIndex(a.time) + di), price: a.price + dp }));
+            drag.drawing.points = drag.orig.map((a) => ({ time: ts.timeOfIndex(ts.indexOfTime(a.time) + di), price: a.price + dp }));
         }
         this.chart.invalidate();
     }
@@ -562,15 +615,18 @@ export class DrawingManager extends Emitter<DrawingEvents> {
     private cursor(p: ChartPointer): string | undefined {
         if (this.tool || this.placing) return 'crosshair';
         if (this.drag) return this.drag.kind === 'move' ? 'grabbing' : 'pointer';
-        const hit = this.hitTest(p);
+        const hit = this.drawingAt(p);
         if (!hit) return undefined;
         if (hit.drawing.locked) return 'default';
         return hit.handle >= 0 ? 'pointer' : 'move';
     }
 
     private onDoubleClick(p: ChartPointer): boolean {
-        if (this.placing) return true;
-        const hit = this.hitTest(p);
+        if (this.placing) {
+            this.finishOpen();
+            return true;
+        }
+        const hit = this.drawingAt(p);
         if (!hit) return false;
         this.select(hit.drawing.id);
         this.emit('edit', hit.drawing);
@@ -591,6 +647,7 @@ export class DrawingManager extends Emitter<DrawingEvents> {
             }
             return false;
         }
+        if (e.key === 'Enter' && this.placing) return this.finishOpen();
         if ((e.key === 'Delete' || e.key === 'Backspace') && this.selectedId) {
             this.remove(this.selectedId);
             return true;

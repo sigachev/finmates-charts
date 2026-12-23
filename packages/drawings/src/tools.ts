@@ -2,47 +2,10 @@ import { setLineStyle, withAlpha } from '@finmates/charts-core';
 import { distToSegment, extend, inRect, polylineDistance, rectEdgeDistance } from './geometry';
 import type { Anchor, DrawContext, Pt, ToolDef } from './types';
 
-const BLUE = '#2962ff';
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-const FIB_COLORS = ['#787b86', '#f23645', '#ff9800', '#4caf50', '#089981', '#00bcd4', '#787b86'];
+import { BLUE, FIB_COLORS, FIB_EXT_LEVELS, FIB_LEVELS, label, line, pct, stroke } from './helpers';
+import { MORE_TOOLS } from './moreTools';
 
-function stroke(c: DrawContext): void {
-    const s = c.d.style;
-    c.ctx.strokeStyle = s.color;
-    setLineStyle(c.ctx, s.lineStyle, s.lineWidth);
-    c.ctx.lineCap = 'round';
-}
-
-function line(c: DrawContext, a: Pt, b: Pt): void {
-    c.ctx.beginPath();
-    c.ctx.moveTo(a.x, a.y);
-    c.ctx.lineTo(b.x, b.y);
-    c.ctx.stroke();
-}
-
-/** Rounded label box with text, centred on (x, y). */
-export function label(c: DrawContext, text: string, x: number, y: number, bg: string, fg = '#ffffff', align: 'center' | 'left' | 'right' = 'center'): void {
-    const ctx = c.ctx;
-    const size = c.theme.fontSize;
-    ctx.font = `${size}px ${c.theme.fontFamily}`;
-    const lines = text.split('\n');
-    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12;
-    const h = lines.length * (size + 4) + 6;
-    const left = align === 'center' ? x - w / 2 : align === 'left' ? x : x - w;
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(left, y - h / 2, w, h, 4);
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    lines.forEach((l, i) => ctx.fillText(l, left + w / 2, y - h / 2 + 3 + (size + 4) * (i + 0.5)));
-}
-
-function pct(a: number, b: number): string {
-    const v = a ? ((b - a) / Math.abs(a)) * 100 : 0;
-    return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-}
+export { FIB_EXT_LEVELS, FIB_LEVELS, label };
 
 const segmentTool = (type: string, name: string, left: boolean, right: boolean, arrow = false): ToolDef => ({
     type,
@@ -292,6 +255,53 @@ export const TOOLS: ToolDef[] = [
         },
     },
     {
+        // Trend-based extension: A to B is the move, C the pullback; levels project the move from C.
+        type: 'fibExtension',
+        name: 'Fib extension',
+        group: 'Fibonacci',
+        points: 3,
+        style: { levels: FIB_EXT_LEVELS, showLabels: true, extendRight: false },
+        draw(c) {
+            const [a, b, p] = c.pts;
+            const [pa, pb, pc] = c.d.points;
+            stroke(c);
+            c.ctx.strokeStyle = withAlpha(c.d.style.color, 0.6);
+            setLineStyle(c.ctx, 'dashed', 1);
+            line(c, a, b);
+            if (!p || !pc) return;
+            line(c, b, p);
+            const levels = c.d.style.levels ?? FIB_EXT_LEVELS;
+            const x0 = p.x;
+            const x1 = c.d.style.extendRight ? c.width : p.x + Math.max(40, Math.abs(b.x - a.x));
+            const move = pb.price - pa.price;
+            levels.forEach((l, i) => {
+                const price = pc.price + move * l;
+                const y = c.yOfPrice(price);
+                const color = FIB_COLORS[i % FIB_COLORS.length];
+                c.ctx.strokeStyle = color;
+                setLineStyle(c.ctx, 'solid', 1);
+                line(c, { x: x0, y }, { x: x1, y });
+                if (c.d.style.showLabels !== false) {
+                    c.ctx.fillStyle = color;
+                    c.ctx.font = `${c.theme.fontSize}px ${c.theme.fontFamily}`;
+                    c.ctx.textAlign = 'left';
+                    c.ctx.textBaseline = 'bottom';
+                    c.ctx.fillText(`${l} (${c.formatPrice(price)})`, x1 + 4, y + 5);
+                }
+            });
+        },
+        hit(c, x, y) {
+            const [a, b, p] = c.pts;
+            const segs = Math.min(distToSegment({ x, y }, a, b), p ? distToSegment({ x, y }, b, p) : Infinity);
+            if (!p) return segs;
+            const [pa, pb, pc] = c.d.points;
+            const x1 = c.d.style.extendRight ? c.width : p.x + Math.max(40, Math.abs(b.x - a.x));
+            if (x < p.x - 4 || x > x1 + 4) return segs;
+            const levels = c.d.style.levels ?? FIB_EXT_LEVELS;
+            return Math.min(segs, ...levels.map((l) => Math.abs(y - c.yOfPrice(pc.price + (pb.price - pa.price) * l))));
+        },
+    },
+    {
         type: 'priceRange',
         name: 'Price range',
         group: 'Measure',
@@ -361,6 +371,7 @@ export const TOOLS: ToolDef[] = [
     },
     positionTool('longPosition', 'Long position', true),
     positionTool('shortPosition', 'Short position', false),
+    ...MORE_TOOLS,
 ];
 
 /**

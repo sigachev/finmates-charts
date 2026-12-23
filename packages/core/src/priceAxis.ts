@@ -1,12 +1,14 @@
-import type { PriceScaleMode } from './types';
+import type { PriceAxisMode } from './types';
 
 /**
  * Vertical axis of one pane (or of an overlay scale inside a pane). Works in "transformed" space:
  * the price itself, log10 of it, or the % change from a base price.
  */
-export class PriceScale {
-    mode: PriceScaleMode = 'normal';
-    autoScale = true;
+export class PriceAxis {
+    mode: PriceAxisMode = 'normal';
+    autoFit = true;
+    /** Your own text for values on this axis and its labels (e.g. "$1.2K"). Not used on percent and indexed scales. */
+    formatter?: (value: number) => string;
     /** Fractions of the height kept empty at the top and bottom. */
     marginTop = 0.08;
     marginBottom = 0.08;
@@ -23,6 +25,7 @@ export class PriceScale {
         switch (this.mode) {
             case 'log': return Math.log10(Math.max(price, 1e-12));
             case 'percent': return this.base ? (price / this.base - 1) * 100 : 0;
+            case 'indexed': return this.base ? (price / this.base) * 100 : 0;
             default: return price;
         }
     }
@@ -31,6 +34,7 @@ export class PriceScale {
         switch (this.mode) {
             case 'log': return Math.pow(10, v);
             case 'percent': return this.base * (1 + v / 100);
+            case 'indexed': return (this.base * v) / 100;
             default: return v;
         }
     }
@@ -59,7 +63,7 @@ export class PriceScale {
 
     /** Fits the scale to a price range (only when auto-scale is on, unless forced). */
     fit(minPrice: number, maxPrice: number, force = false): void {
-        if (!this.autoScale && !force) return;
+        if (!this.autoFit && !force) return;
         if (!isFinite(minPrice) || !isFinite(maxPrice)) return;
         let lo = this.transform(minPrice);
         let hi = this.transform(maxPrice);
@@ -74,7 +78,7 @@ export class PriceScale {
 
     /** Stretches the scale around its middle (dragging the price axis). factor > 1 zooms out. */
     scaleBy(factor: number): void {
-        this.autoScale = false;
+        this.autoFit = false;
         const mid = (this.min + this.max) / 2;
         const half = ((this.max - this.min) / 2) * factor;
         this.min = mid - half;
@@ -117,10 +121,12 @@ export class PriceScale {
 
     /** Text for a price on this scale. */
     format(price: number, precision?: number): string {
+        if (this.formatter && this.mode !== 'percent' && this.mode !== 'indexed') return this.formatter(price);
         if (this.mode === 'percent') {
             const v = this.transform(price);
             return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
         }
+        if (this.mode === 'indexed') return this.transform(price).toFixed(2);
         return formatPrice(price, precision);
     }
 }

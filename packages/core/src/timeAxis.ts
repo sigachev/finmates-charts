@@ -2,16 +2,16 @@ import type { Time } from './types';
 
 /**
  * Horizontal axis. Bars sit at integer indices 0..count-1; the view is described by the space between bars
- * (barSpacing, px) and how many bars of empty space are right of the last bar (rightOffset). Indices are
+ * (pxPerBar, px) and how many bars of empty space are right of the last bar (rightPad). Indices are
  * counted from the left, but positions are measured from the right edge, so prepending history does not
  * move what the user is looking at.
  */
-export class TimeScale {
-    barSpacing = 8;
-    rightOffset = 6;
+export class TimeAxis {
+    pxPerBar = 8;
+    rightPad = 6;
     width = 0;
-    minBarSpacing = 0.5;
-    maxBarSpacing = 80;
+    minPxPerBar = 0.5;
+    maxPxPerBar = 80;
 
     private times: Time[] = [];
     private interval = 60;
@@ -39,11 +39,11 @@ export class TimeScale {
 
     /** Centre x of a (possibly fractional) bar index. */
     indexToX(index: number): number {
-        return this.width - (this.lastIndex + this.rightOffset - index + 0.5) * this.barSpacing;
+        return this.width - (this.lastIndex + this.rightPad - index + 0.5) * this.pxPerBar;
     }
 
     xToIndex(x: number): number {
-        return this.lastIndex + this.rightOffset + 0.5 - (this.width - x) / this.barSpacing;
+        return this.lastIndex + this.rightPad + 0.5 - (this.width - x) / this.pxPerBar;
     }
 
     /** Index of the bar under x, rounded to the nearest bar. */
@@ -51,19 +51,19 @@ export class TimeScale {
         return Math.round(this.xToIndex(x));
     }
 
-    visibleRange(): { from: number; to: number } {
+    barWindow(): { from: number; to: number } {
         const from = Math.max(0, Math.floor(this.xToIndex(0)));
         const to = Math.min(this.lastIndex, Math.ceil(this.xToIndex(this.width)));
         return { from, to };
     }
 
     /** Logical range including empty space (may be negative or past the last bar). */
-    logicalRange(): { from: number; to: number } {
+    indexWindow(): { from: number; to: number } {
         return { from: this.xToIndex(0), to: this.xToIndex(this.width) };
     }
 
     /** Time of an index; past either end it is extrapolated with the resolution. */
-    indexToTime(index: number): Time {
+    timeOfIndex(index: number): Time {
         const n = this.times.length;
         if (n === 0) return 0;
         const i = Math.round(index);
@@ -73,7 +73,7 @@ export class TimeScale {
     }
 
     /** Index for a time: exact bar if it exists, else the bar that contains it, extrapolated past the ends. */
-    timeToIndex(time: Time): number {
+    indexOfTime(time: Time): number {
         const t = this.times;
         const n = t.length;
         if (n === 0) return 0;
@@ -91,44 +91,58 @@ export class TimeScale {
 
     zoom(factor: number, anchorX: number): void {
         const anchorIndex = this.xToIndex(anchorX);
-        this.barSpacing = clamp(this.barSpacing * factor, this.minBarSpacing, this.maxBarSpacing);
-        this.rightOffset = (this.width - anchorX) / this.barSpacing - 0.5 - this.lastIndex + anchorIndex;
+        this.pxPerBar = clamp(this.pxPerBar * factor, this.minPxPerBar, this.maxPxPerBar);
+        this.rightPad = (this.width - anchorX) / this.pxPerBar - 0.5 - this.lastIndex + anchorIndex;
         this.clampOffset();
     }
 
     /** Moves the view by dx pixels; positive dx shows older bars. */
     pan(dx: number): void {
-        this.rightOffset += dx / this.barSpacing;
+        this.rightPad -= dx / this.pxPerBar;
         this.clampOffset();
     }
 
-    scrollToRealtime(offset = 6): void {
-        this.rightOffset = offset;
+    showLatest(offset = 6): void {
+        this.rightPad = offset;
     }
 
-    fitContent(): void {
+    showAll(): void {
         if (this.count === 0 || this.width <= 0) return;
-        this.barSpacing = clamp(this.width / (this.count + 4), this.minBarSpacing, this.maxBarSpacing);
-        this.rightOffset = 2;
+        this.pxPerBar = clamp(this.width / (this.count + 4), this.minPxPerBar, this.maxPxPerBar);
+        this.rightPad = 2;
         this.clampOffset();
+    }
+
+    /** Every bar across the full width, whatever the number of bars (ignores the zoom limits). */
+    fitAll(): void {
+        if (this.count === 0 || this.width <= 0) return;
+        this.pxPerBar = this.width / this.count;
+        this.rightPad = 0;
     }
 
     /** Shows indices from..to across the full width. */
-    setVisibleRange(from: number, to: number): void {
+    showIndices(from: number, to: number): void {
         if (to <= from || this.width <= 0) return;
-        this.barSpacing = clamp(this.width / (to - from + 1), this.minBarSpacing, this.maxBarSpacing);
-        this.rightOffset = to - this.lastIndex;
+        this.pxPerBar = clamp(this.width / (to - from + 1), this.minPxPerBar, this.maxPxPerBar);
+        this.rightPad = to - this.lastIndex;
+        this.clampOffset();
+    }
+
+    /** Keeps the same bars on screen after the width changed by `ratio` (set `width` first). */
+    stretch(ratio: number): void {
+        if (!(ratio > 0) || !isFinite(ratio)) return;
+        this.pxPerBar = clamp(this.pxPerBar * ratio, this.minPxPerBar, this.maxPxPerBar);
         this.clampOffset();
     }
 
     clampOffset(): void {
         if (this.count === 0) {
-            this.rightOffset = 0;
+            this.rightPad = 0;
             return;
         }
-        const max = this.width / this.barSpacing - 1.5;
+        const max = this.width / this.pxPerBar - 1.5;
         const min = 1 - this.lastIndex;
-        this.rightOffset = clamp(this.rightOffset, Math.min(min, max), max);
+        this.rightPad = clamp(this.rightPad, Math.min(min, max), max);
     }
 }
 

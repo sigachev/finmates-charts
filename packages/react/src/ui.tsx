@@ -2,11 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Icons } from './icons';
 
 /** Closes on outside click or Escape. */
-function useDismiss(ref: RefObject<HTMLElement>, onClose: () => void, ignore?: RefObject<HTMLElement>): void {
+export interface Anchor {
+    getBoundingClientRect(): DOMRect;
+    contains?(node: Node): boolean;
+}
+
+/** An anchor at a point on the page (context menus). */
+export function pointAnchor(x: number, y: number): Anchor {
+    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+}
+
+function useDismiss(ref: RefObject<HTMLElement>, onClose: () => void, ignore?: RefObject<Anchor>): void {
     useEffect(() => {
         const down = (e: PointerEvent) => {
             const t = e.target as Node;
-            if (ref.current?.contains(t) || ignore?.current?.contains(t)) return;
+            if (ref.current?.contains(t) || ignore?.current?.contains?.(t)) return;
             onClose();
         };
         const key = (e: KeyboardEvent) => {
@@ -33,7 +43,7 @@ export function Popover({
     children,
     width,
 }: {
-    anchor: HTMLElement;
+    anchor: Anchor;
     root: HTMLElement;
     side?: 'bottom' | 'right';
     onClose: () => void;
@@ -41,7 +51,7 @@ export function Popover({
     width?: number;
 }) {
     const ref = useRef<HTMLDivElement>(null);
-    const anchorRef = useRef<HTMLElement>(anchor);
+    const anchorRef = useRef<Anchor>(anchor);
     anchorRef.current = anchor;
     const [pos, setPos] = useState<{ left: number; top: number }>({ left: -9999, top: 0 });
     useDismiss(ref, onClose, anchorRef);
@@ -120,6 +130,15 @@ export function IconButton({
             onClick={onClick}
         >
             {icon && Icons[icon]}
+            {children}
+        </button>
+    );
+}
+
+/** A button for the chart's toolbar that looks like its own: pass it in `toolbarEnd`. `children` is your icon or a short label. */
+export function ToolbarButton({ title, onClick, active, disabled, children }: { title: string; onClick: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+    return (
+        <button type="button" className="fmc-btn" title={title} aria-label={title} aria-pressed={active} disabled={disabled} onClick={onClick}>
             {children}
         </button>
     );

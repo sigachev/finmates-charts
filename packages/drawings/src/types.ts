@@ -55,13 +55,27 @@ export interface DrawContext {
     formatDuration(seconds: number): string;
     xOfTime(t: Time): number;
     yOfPrice(p: number): number;
+    /** Bars of the main series with from <= time <= to (tools computed from prices: regression, VWAP, volume profile). */
+    bars(from: Time, to: Time): ToolBar[];
+}
+
+export type ToolGroup = 'Lines' | 'Channels' | 'Pitchforks' | 'Fibonacci' | 'Gann' | 'Patterns' | 'Shapes' | 'Measure' | 'Positions' | 'Annotations';
+
+/** A bar as drawing tools see it. */
+export interface ToolBar {
+    time: Time;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
 }
 
 export interface ToolDef {
     type: string;
     name: string;
-    group: 'Lines' | 'Channels' | 'Shapes' | 'Fibonacci' | 'Measure' | 'Positions' | 'Annotations';
-    /** Clicks needed to place it; 0 = freehand (brush). */
+    group: ToolGroup;
+    /** Clicks needed to place it; 0 = freehand (brush); Infinity = any number, finished with a double-click or Enter. */
     points: number;
     style: Partial<DrawingStyle>;
     draw(c: DrawContext): void;

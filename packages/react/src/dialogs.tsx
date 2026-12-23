@@ -1,11 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Datafeed, SymbolInfo } from '@finmates/charts-core';
-import { INDICATORS, type IndicatorInstance, type InputValue, type PlotStyle } from '@finmates/charts-indicators';
-import { Modal } from './ui';
+import type { Datafeed, SymbolDetails } from '@finmates/charts-core';
+import { INDICATORS, type IndicatorInstance, type IndicatorManager, type InputValue, type PlotStyle } from '@finmates/charts-indicators';
+import { IconButton, Modal } from './ui';
 
-export function IndicatorPicker({ onPick, onClose }: { onPick: (id: string) => void; onClose: () => void }) {
+export function IndicatorPicker({
+    indicators,
+    onPick,
+    onSettings,
+    onClose,
+}: {
+    indicators: IndicatorManager;
+    onPick: (id: string) => void;
+    onSettings: (uid: string) => void;
+    onClose: () => void;
+}) {
     const [q, setQ] = useState('');
     const [focus, setFocus] = useState(0);
+    const [, setTick] = useState(0);
+    useEffect(() => indicators.on('change', () => setTick((n) => n + 1)), [indicators]);
+    const active = indicators.list();
     const list = useMemo(() => {
         const s = q.trim().toLowerCase();
         return INDICATORS.filter((d) => !s || d.name.toLowerCase().includes(s) || d.shortName.toLowerCase().includes(s));
@@ -34,6 +47,20 @@ export function IndicatorPicker({ onPick, onClose }: { onPick: (id: string) => v
                 aria-label="Search indicators"
             />
             <div style={{ marginTop: 6 }}>
+                {active.length > 0 && !q.trim() && (
+                    <div aria-label="Indicators on the chart">
+                        <div className="fmc-group">On the chart ({active.length})</div>
+                        {active.map((ind) => (
+                            <div key={ind.uid} className="fmc-obj" style={{ opacity: ind.visible ? 1 : 0.55 }}>
+                                <button type="button" className="fmc-obj-name" onClick={() => onSettings(ind.uid)} title="Settings">
+                                    <span>{ind.label}</span>
+                                </button>
+                                <IconButton icon={ind.visible ? 'eye' : 'eyeOff'} title={ind.visible ? `Hide ${ind.def.shortName}` : `Show ${ind.def.shortName}`} onClick={() => indicators.update(ind.uid, { visible: !ind.visible })} />
+                                <IconButton icon="trash" title={`Remove ${ind.def.shortName}`} onClick={() => indicators.remove(ind.uid)} />
+                            </div>
+                        ))}
+                    </div>
+                )}
                 {groups.map(([cat, defs]) => (
                     <div key={cat}>
                         <div className="fmc-group">{cat}</div>
@@ -145,15 +172,15 @@ export function IndicatorSettings({
     );
 }
 
-export function SymbolSearch({ datafeed, onPick, onClose }: { datafeed: Datafeed; onPick: (symbol: string) => void; onClose: () => void }) {
+export function SymbolSearch({ datafeed, onPick, onClose, title = 'Symbol search' }: { datafeed: Datafeed; onPick: (symbol: string) => void; onClose: () => void; title?: string }) {
     const [q, setQ] = useState('');
-    const [results, setResults] = useState<SymbolInfo[]>([]);
+    const [results, setResults] = useState<SymbolDetails[]>([]);
     const [focus, setFocus] = useState(0);
     useEffect(() => {
-        if (!datafeed.searchSymbols) return;
+        if (!datafeed.findSymbols) return;
         let alive = true;
         const t = setTimeout(() => {
-            datafeed.searchSymbols!(q.trim()).then(
+            datafeed.findSymbols!(q.trim()).then(
                 (r) => alive && (setResults(r.slice(0, 50)), setFocus(0)),
                 () => alive && setResults([]),
             );
@@ -164,7 +191,7 @@ export function SymbolSearch({ datafeed, onPick, onClose }: { datafeed: Datafeed
         };
     }, [q, datafeed]);
     return (
-        <Modal title="Symbol search" onClose={onClose}>
+        <Modal title={title} onClose={onClose}>
             <input
                 className="fmc-input"
                 autoFocus

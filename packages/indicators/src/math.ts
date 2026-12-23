@@ -107,24 +107,34 @@ export function stdev(v: Values, n: number): Values {
     return out;
 }
 
-export function highest(v: Values, n: number): Values {
+/** Highest (sign 1) or lowest (sign -1) over the last n values in O(length); NaN while a NaN is in the window. */
+function extreme(v: Values, n: number, sign: 1 | -1): Values {
     const out = nan(v.length);
-    for (let i = n - 1; i < v.length; i++) {
-        let m = -Infinity;
-        for (let k = 0; k < n; k++) m = Math.max(m, v[i - k]);
-        out[i] = m;
+    const q = new Int32Array(v.length);
+    let head = 0;
+    let tail = 0;
+    let lastNaN = -Infinity;
+    for (let i = 0; i < v.length; i++) {
+        const x = v[i];
+        if (isNaN(x)) {
+            lastNaN = i;
+            head = tail = 0;
+            continue;
+        }
+        while (tail > head && (v[q[tail - 1]] - x) * sign <= 0) tail--;
+        q[tail++] = i;
+        while (q[head] <= i - n) head++;
+        if (i >= n - 1 && i - lastNaN >= n) out[i] = v[q[head]];
     }
     return out;
 }
 
+export function highest(v: Values, n: number): Values {
+    return extreme(v, n, 1);
+}
+
 export function lowest(v: Values, n: number): Values {
-    const out = nan(v.length);
-    for (let i = n - 1; i < v.length; i++) {
-        let m = Infinity;
-        for (let k = 0; k < n; k++) m = Math.min(m, v[i - k]);
-        out[i] = m;
-    }
-    return out;
+    return extreme(v, n, -1);
 }
 
 export function trueRange(bars: Bar[]): Values {

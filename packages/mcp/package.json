@@ -1,0 +1,12 @@
+{
+    "name": "@finmates/charts-mcp",
+    "version": "0.1.0",
+    "description": "MCP server that tells AI agents what Finmates Charts can do: indicators, drawing tools, chart types, settings, guides and examples.",
+    "license": "MIT",
+    "type": "module",
+    "bin": { "finmates-charts-mcp": "./server.mjs" },
+    "files": ["server.mjs", "README.md"],
+    "scripts": {
+        "build": "node scripts/build.mjs"
+    }
+}

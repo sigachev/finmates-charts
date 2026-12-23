@@ -3,7 +3,7 @@ import type { Time } from './types';
 /** 'local' (the viewer's clock), 'UTC', or an IANA zone such as 'America/New_York' (exchange time for stocks). */
 export type TimeZoneMode = 'local' | 'UTC' | (string & {});
 
-export interface TimeMark {
+export interface AxisTick {
     index: number;
     weight: number;
     label: string;
@@ -76,8 +76,8 @@ export function timeMarks(
     indexToX: (i: number) => number,
     tz: TimeZoneMode,
     minSpacing = 80,
-): TimeMark[] {
-    const candidates: TimeMark[] = [];
+): AxisTick[] {
+    const candidates: AxisTick[] = [];
     const start = Math.max(1, from);
     let prev = parts(times[start - 1] ?? times[0], tz);
     for (let i = start; i <= to && i < times.length; i++) {
@@ -87,13 +87,26 @@ export function timeMarks(
         prev = cur;
     }
     candidates.sort((a, b) => b.weight - a.weight || a.index - b.index);
-    const placed: { x: number; mark: TimeMark }[] = [];
+    const placed: { x: number; mark: AxisTick }[] = [];
     for (const c of candidates) {
         const x = indexToX(c.index);
         if (placed.every((p) => Math.abs(p.x - x) >= minSpacing)) placed.push({ x, mark: c });
         if (placed.length > 60) break;
     }
     return placed.sort((a, b) => a.x - b.x).map((p) => p.mark);
+}
+
+/**
+ * Labels for an x axis that shows numbers, not dates (see `xFormat`): every n-th point, counted from the
+ * first one so the labels stay put while the view moves, at least `minSpacing` px apart.
+ */
+export function valueMarks(values: readonly number[], from: number, to: number, pxPerBar: number, format: (value: number) => string, minSpacing = 80): AxisTick[] {
+    const step = Math.max(1, Math.ceil(minSpacing / Math.max(pxPerBar, 1e-6)));
+    const out: AxisTick[] = [];
+    for (let i = Math.ceil(Math.max(0, from) / step) * step; i <= to && i < values.length; i += step) {
+        out.push({ index: i, weight: 0, label: format(values[i]) });
+    }
+    return out;
 }
 
 /** Full date and time for the crosshair label. */

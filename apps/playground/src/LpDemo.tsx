@@ -38,11 +38,11 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                     key={profile}
                     datafeed={demoDatafeed}
                     symbol="ETH"
-                    interval="60"
+                    interval="1h"
                     theme={theme}
                     timeZone="UTC"
-                    onReady={({ chart, price }) => {
-                        const bars = aggregateBars(demoMinuteBars('ETH'), '60');
+                    onMount={({ chart, price }) => {
+                        const bars = aggregateBars(demoMinuteBars('ETH'), '1h');
                         const last = bars[bars.length - 1].close;
                         const lower = last * 0.94;
                         const upper = last * 1.05;
@@ -51,15 +51,16 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                             valueArea: profile === 'volume',
                             widthRatio: 0.18,
                         });
+                        const t0 = bars[bars.length - 120].time;
                         const band = new RangeBand(chart, {
                             lower,
                             upper,
+                            from: t0,
                             mode: 'plan',
                             label: 'Your range',
                             caption: 'Fees ~ $14/day',
                             onChange: (lo, hi) => setRange({ lower: lo, upper: hi }),
                         });
-                        const t0 = bars[bars.length - 120].time;
                         const marks = new EventMarks(chart, [
                             { time: t0, kind: 'add', text: 'Added 1.2 ETH + 2,800 USDC' },
                             { time: bars[bars.length - 70].time, kind: 'collect', text: 'Collected $41.20 fees' },
@@ -72,7 +73,7 @@ export function LpDemo({ theme }: { theme: 'dark' | 'light' }) {
                             if (series === price && kind === 'data' && price.getData().length) {
                                 off();
                                 setTimeout(() => {
-                                    chart.timeScale.scrollToRealtime(34);
+                                    chart.timeAxis.showLatest(34);
                                     chart.invalidate();
                                 });
                             }

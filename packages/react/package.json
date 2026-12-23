@@ -31,8 +31,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sigachev/fm-charts.git",
+    "url": "https://github.com/sigachev/finmates-charts.git",
     "directory": "packages/react"
   },
-  "homepage": "https://github.com/sigachev/fm-charts#readme"
+  "homepage": "https://github.com/sigachev/finmates-charts#readme"
 }
